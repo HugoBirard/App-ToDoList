@@ -42,15 +42,136 @@ export const THEME_PROFILES = {
   'lava': { styleId: 'lava', accent: '#ff5500', titlebar: 'lava' }
 };
 
+function loadSavedSet(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    return new Set(Array.isArray(arr) ? arr.map(Number).filter(n => !isNaN(n)) : []);
+  } catch {
+    return new Set();
+  }
+}
+
 export const state = {
   folders: [],
   tasks: [],
   settings: {},
   mainBg: DEFAULT_PRO_BG,
-  currentView: 'all',    // 'all', 'pending', 'completed', ou folderId (int)
+  currentView: 'all',    // 'all', 'pending', 'completed', 'orgchart', ou folderId (int)
   currentFilter: 'all',  // 'all', 'pending', 'completed'
   searchQuery: '',
+  sortBy: localStorage.getItem('todolist_sort_by') || 'default',
+  includeSubfolderTasks: localStorage.getItem('todolist_include_subfolders') === '1',
+  collapsedFolders: loadSavedSet('todolist_collapsed_folders'),
+  orgchartCollapsed: loadSavedSet('todolist_orgchart_collapsed'),
+  orgchartOrientation: localStorage.getItem('todolist_orgchart_orientation') || 'vertical',
 };
+
+export function saveCollapsedFolders() {
+  try {
+    localStorage.setItem('todolist_collapsed_folders', JSON.stringify([...state.collapsedFolders]));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function saveOrgchartCollapsed() {
+  try {
+    localStorage.setItem('todolist_orgchart_collapsed', JSON.stringify([...state.orgchartCollapsed]));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getChildFolders(parentId = null) {
+  const normParent = parentId === null || parentId === undefined ? null : Number(parentId);
+  return state.folders.filter(f => {
+    const fParent = f.parent_id === null || f.parent_id === undefined ? null : Number(f.parent_id);
+    return fParent === normParent;
+  });
+}
+
+export function getDescendantFolderIds(folderId) {
+  const result = new Set();
+  const stack = getChildFolders(folderId).map(f => f.id);
+  while (stack.length > 0) {
+    const curr = stack.pop();
+    if (!result.has(curr)) {
+      result.add(curr);
+      getChildFolders(curr).forEach(child => stack.push(child.id));
+    }
+  }
+  return result;
+}
+
+export function getFolderPath(folderId) {
+  const path = [];
+  const visited = new Set();
+  let curr = state.folders.find(f => f.id === Number(folderId));
+  while (curr && !visited.has(curr.id)) {
+    visited.add(curr.id);
+    path.unshift(curr);
+    curr = curr.parent_id ? state.folders.find(f => f.id === Number(curr.parent_id)) : null;
+  }
+  return path;
+}
+
+export function getFlattenedFolderTree(excludeIds = new Set()) {
+  const result = [];
+  const visited = new Set();
+
+  function walk(parentId, depth) {
+    const children = getChildFolders(parentId);
+    for (const folder of children) {
+      if (visited.has(folder.id) || excludeIds.has(folder.id)) continue;
+      visited.add(folder.id);
+      const subChildren = getChildFolders(folder.id).filter(c => !excludeIds.has(c.id));
+      result.push({ folder, depth, hasChildren: subChildren.length > 0 });
+      walk(folder.id, depth + 1);
+    }
+  }
+
+  walk(null, 0);
+
+  for (const folder of state.folders) {
+    if (!visited.has(folder.id) && !excludeIds.has(folder.id)) {
+      visited.add(folder.id);
+      const subChildren = getChildFolders(folder.id).filter(c => !excludeIds.has(c.id));
+      result.push({ folder, depth: 0, hasChildren: subChildren.length > 0 });
+      walk(folder.id, 1);
+    }
+  }
+
+  return result;
+}
+
+export function getFolderBranchStats(folderId) {
+  const descendants = getDescendantFolderIds(folderId);
+  const directTasks = state.tasks.filter(t => t.folder_id === folderId);
+  const allIds = new Set([folderId, ...descendants]);
+  const branchTasks = state.tasks.filter(t => allIds.has(t.folder_id));
+
+  const directTotal = directTasks.length;
+  const directPending = directTasks.filter(t => !t.completed).length;
+  const directCompleted = directTotal - directPending;
+
+  const branchTotal = branchTasks.length;
+  const branchPending = branchTasks.filter(t => !t.completed).length;
+  const branchCompleted = branchTotal - branchPending;
+  const branchPercent = branchTotal > 0 ? Math.round((branchCompleted / branchTotal) * 100) : 0;
+
+  return {
+    directTotal,
+    directPending,
+    directCompleted,
+    branchTotal,
+    branchPending,
+    branchCompleted,
+    branchPercent,
+    subfolderCount: descendants.size
+  };
+}
 
 export function getCurrentViewTasks() {
   if (state.currentView === 'pending') {
@@ -58,6 +179,10 @@ export function getCurrentViewTasks() {
   } else if (state.currentView === 'completed') {
     return state.tasks.filter(t => t.completed);
   } else if (typeof state.currentView === 'number') {
+    if (state.includeSubfolderTasks) {
+      const ids = new Set([state.currentView, ...getDescendantFolderIds(state.currentView)]);
+      return state.tasks.filter(t => ids.has(t.folder_id));
+    }
     return state.tasks.filter(t => t.folder_id === state.currentView);
   }
   return state.tasks;
@@ -65,10 +190,16 @@ export function getCurrentViewTasks() {
 
 export function escapeHtml(text) {
   if (!text) return '';
-  return text
+  return String(text)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#039;");
+}
+
+export function safeHexColor(color, fallback = '#6366f1') {
+  return color && /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(color)
+    ? color
+    : fallback;
 }

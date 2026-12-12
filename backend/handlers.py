@@ -12,7 +12,7 @@ import subprocess
 import time
 import urllib.parse
 from http.server import SimpleHTTPRequestHandler
-from .config import STATIC_DIR, DEFAULT_PORT, get_lan_ips
+from .config import STATIC_DIR, DEFAULT_PORT, get_lan_ips, get_extra_allowed_origins
 from .services import TodoService
 from .discord import send_test_message
 from .updater import check_for_updates, apply_update
@@ -88,6 +88,7 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
             for ip in get_lan_ips():
                 allowed.add(f"http://{ip}:{port}")
                 allowed.add(f"http://{ip}:{DEFAULT_PORT}")
+            allowed.update(get_extra_allowed_origins())
         except Exception:
             pass
         return allowed
@@ -113,6 +114,10 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http: https:; frame-ancestors 'none'"
+        )
         super().end_headers()
 
     def send_json(self, data, status=200):
@@ -589,6 +594,8 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
             self.send_json({"error": "Route introuvable"}, status=404)
         except PayloadTooLargeError:
             self.send_json({"error": "Payload trop volumineux (max 5 Mo)"}, status=413)
+        except ValueError as e:
+            self.send_json({"error": str(e)}, status=400)
         except Exception:
             logger.exception("Erreur sur %s %s", self.command, self.path)
             self.send_json({"error": "Erreur interne"}, status=500)
@@ -666,6 +673,8 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
             self.send_json({"error": "Route introuvable"}, status=404)
         except PayloadTooLargeError:
             self.send_json({"error": "Payload trop volumineux (max 5 Mo)"}, status=413)
+        except ValueError as e:
+            self.send_json({"error": str(e)}, status=400)
         except Exception:
             logger.exception("Erreur sur %s %s", self.command, self.path)
             self.send_json({"error": "Erreur interne"}, status=500)

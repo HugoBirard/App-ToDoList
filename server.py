@@ -9,6 +9,8 @@ import logging
 import os
 import secrets
 import sys
+import threading
+import time
 from http.server import ThreadingHTTPServer
 
 from backend.config import DEFAULT_PORT, get_lan_ips
@@ -70,16 +72,25 @@ def run_server(port=DEFAULT_PORT, host="127.0.0.1", token=None, open_window=Fals
     print(f"======================================================")
 
     if open_window:
+        server_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        server_thread.start()
+        time.sleep(0.15)
         try:
             launch_app_window(local_url)
+        except KeyboardInterrupt:
+            pass
         except Exception:
             logger.warning("Impossible de lancer la fenêtre native de l'application", exc_info=True)
-
-    try:
-        httpd.serve_forever()
-    except KeyboardInterrupt:
-        print("\nArrêt du serveur...")
-        httpd.server_close()
+        finally:
+            print("\nArrêt du serveur...")
+            httpd.shutdown()
+            httpd.server_close()
+    else:
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            print("\nArrêt du serveur...")
+            httpd.server_close()
 
 
 def main():

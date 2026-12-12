@@ -58,8 +58,9 @@ def start_server_thread(port):
 
 def main():
     try:
-        # 1. Enregistrer le raccourci dans l'environnement de bureau
-        install_desktop_shortcuts()
+        # 1. Enregistrer le raccourci dans l'environnement de bureau uniquement si nécessaire ou forcé
+        force_install = "--install-shortcut" in sys.argv[1:]
+        install_desktop_shortcuts(force=force_install)
     except Exception as e:
         logger.warning("Avertissement raccourci: %s", e)
 

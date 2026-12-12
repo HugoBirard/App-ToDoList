@@ -8,8 +8,12 @@ import logging
 import os
 import socket
 import subprocess
+import time
 
 logger = logging.getLogger("todolist.config")
+
+_LAN_IPS_CACHE = {"ips": None, "ts": 0.0}
+_LAN_IPS_TTL = 30.0
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BACKEND_DIR = os.path.join(BASE_DIR, "backend")
@@ -76,8 +80,12 @@ APP_ID = "com.local.todolist"
 DEFAULT_PRO_BG = "linear-gradient(135deg, #08090c 0%, #131620 50%, #1a1e2b 100%)"
 
 
-def get_lan_ips():
-    """Détecte les adresses IPv4 locales de la machine pour le partage réseau."""
+def get_lan_ips(force_refresh=False):
+    """Détecte les adresses IPv4 locales de la machine pour le partage réseau (cache TTL 30s)."""
+    now = time.monotonic()
+    if not force_refresh and _LAN_IPS_CACHE["ips"] is not None and (now - _LAN_IPS_CACHE["ts"]) < _LAN_IPS_TTL:
+        return list(_LAN_IPS_CACHE["ips"])
+
     ips = set()
     try:
         proc = subprocess.run(["hostname", "-I"], capture_output=True, text=True, timeout=2)
@@ -98,5 +106,16 @@ def get_lan_ips():
         except Exception:
             pass
 
-    return sorted(list(ips))
+    result = sorted(list(ips))
+    _LAN_IPS_CACHE["ips"] = result
+    _LAN_IPS_CACHE["ts"] = now
+    return list(result)
+
+
+def get_extra_allowed_origins():
+    """Retourne les origines CORS supplémentaires configurées via TODOLIST_ALLOWED_ORIGINS."""
+    raw = os.environ.get("TODOLIST_ALLOWED_ORIGINS", "")
+    if not raw.strip():
+        return set()
+    return {o.strip().rstrip("/") for o in raw.split(",") if o.strip()}
 

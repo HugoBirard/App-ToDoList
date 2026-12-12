@@ -44,11 +44,12 @@ def init_db(db_path=None):
         )
     """)
 
-    # Table des dossiers
+    # Table des dossiers (supporte les sous-dossiers imbriqués via parent_id)
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS folders (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             salon_id INTEGER DEFAULT 1,
+            parent_id INTEGER DEFAULT NULL,
             name TEXT NOT NULL,
             icon TEXT DEFAULT 'folder',
             color TEXT DEFAULT '#4f46e5',
@@ -60,7 +61,8 @@ def init_db(db_path=None):
             bg_angle INTEGER DEFAULT 135,
             position INTEGER DEFAULT 0,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (salon_id) REFERENCES salons (id) ON DELETE CASCADE
+            FOREIGN KEY (salon_id) REFERENCES salons (id) ON DELETE CASCADE,
+            FOREIGN KEY (parent_id) REFERENCES folders (id) ON DELETE CASCADE
         )
     """)
 
@@ -165,6 +167,11 @@ def init_db(db_path=None):
     if "position" not in folder_cols:
         cursor.execute("ALTER TABLE folders ADD COLUMN position INTEGER DEFAULT 0")
         cursor.execute("UPDATE folders SET position = id")
+    if "parent_id" not in folder_cols:
+        cursor.execute("ALTER TABLE folders ADD COLUMN parent_id INTEGER DEFAULT NULL")
+
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_folders_parent_id ON folders(parent_id)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_tasks_folder_id ON tasks(folder_id)")
 
     cursor.execute("PRAGMA table_info(tasks)")
     task_cols = [r[1] for r in cursor.fetchall()]

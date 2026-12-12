@@ -2,11 +2,63 @@
  * Composant de gestion des fenêtres modales (Dossier, Thèmes & Dialogues de confirmation).
  */
 
-import { state, DEFAULT_PRO_BG, PRESETS, THEME_PROFILES } from '../state.js';
+import {
+  state,
+  DEFAULT_PRO_BG,
+  PRESETS,
+  THEME_PROFILES,
+  getFlattenedFolderTree,
+  getDescendantFolderIds,
+  saveCollapsedFolders
+} from '../state.js';
 import { api } from '../api.js';
 import { applyActiveBackground, setMainBackground, applyThemeStyle } from '../theme.js';
 import { renderFolders, selectFolderView } from './folders.js';
+import { renderTasks } from './tasks.js';
 import { EMOJI_MAP, renderIcon } from '../icons.js';
+
+// ==========================================
+// TOASTS NON-BLOQUANTS
+// ==========================================
+
+export function showToast(message, type = 'info', duration = 3200) {
+  let container = document.getElementById('toast-container');
+  if (!container) {
+    container = document.createElement('div');
+    container.id = 'toast-container';
+    container.className = 'toast-container';
+    document.body.appendChild(container);
+  }
+
+  const iconMap = {
+    success: 'check-circle',
+    error: 'alert-triangle',
+    warning: 'alert-triangle',
+    info: 'info'
+  };
+
+  const toast = document.createElement('div');
+  toast.className = `toast-item toast-${type}`;
+
+  const iconSpan = document.createElement('span');
+  iconSpan.className = 'toast-icon';
+  iconSpan.innerHTML = renderIcon(iconMap[type] || 'info');
+
+  const msgSpan = document.createElement('span');
+  msgSpan.className = 'toast-msg';
+  msgSpan.textContent = message;
+
+  toast.appendChild(iconSpan);
+  toast.appendChild(msgSpan);
+  container.appendChild(toast);
+
+  requestAnimationFrame(() => toast.classList.add('visible'));
+
+  setTimeout(() => {
+    toast.classList.remove('visible');
+    setTimeout(() => toast.remove(), 260);
+  }, duration);
+}
 
 // ==========================================
 // MODAL DE CONFIRMATION MODERNE & DIALOGUE
@@ -26,10 +78,12 @@ export function showConfirmDialog({
     const msgEl = document.getElementById('confirm-message');
     const okBtn = document.getElementById('confirm-ok-btn');
     const cancelBtn = document.getElementById('confirm-cancel-btn');
+    const extraBtn = document.getElementById('confirm-extra-btn');
     const iconWrap = document.getElementById('confirm-icon-wrap');
     const iconEl = document.getElementById('confirm-icon');
 
     if (!modal) return resolve(false);
+    if (extraBtn) extraBtn.classList.add('hidden');
 
     titleEl.textContent = title;
     msgEl.textContent = message;
@@ -110,23 +164,124 @@ export function showNotificationDialog(optionsOrTitle = "Information", messageAr
   });
 }
 
+export function showChoiceDialog({
+  title = "Choisir une action",
+  message = "",
+  primaryText = "Fusionner",
+  primaryValue = "merge",
+  secondaryText = "Remplacer tout",
+  secondaryValue = "replace",
+  secondaryDanger = true,
+  cancelText = "Annuler",
+  icon = "help-circle"
+} = {}) {
+  return new Promise((resolve) => {
+    const modal = document.getElementById('confirm-modal');
+    const titleEl = document.getElementById('confirm-title');
+    const msgEl = document.getElementById('confirm-message');
+    const okBtn = document.getElementById('confirm-ok-btn');
+    const cancelBtn = document.getElementById('confirm-cancel-btn');
+    const extraBtn = document.getElementById('confirm-extra-btn');
+    const iconWrap = document.getElementById('confirm-icon-wrap');
+    const iconEl = document.getElementById('confirm-icon');
+
+    if (!modal || !extraBtn) return resolve(null);
+
+    titleEl.textContent = title;
+    msgEl.textContent = message;
+    iconWrap.className = "confirm-icon-wrap primary";
+    iconEl.innerHTML = renderIcon(icon);
+
+    cancelBtn.textContent = cancelText;
+    cancelBtn.className = "btn btn-secondary";
+    cancelBtn.classList.remove('hidden');
+
+    extraBtn.textContent = secondaryText;
+    extraBtn.className = secondaryDanger ? "btn btn-danger" : "btn btn-secondary";
+    extraBtn.classList.remove('hidden');
+
+    okBtn.textContent = primaryText;
+    okBtn.className = "btn btn-primary";
+
+    modal.classList.remove('hidden');
+
+    function cleanup(result) {
+      modal.classList.add('hidden');
+      extraBtn.classList.add('hidden');
+      okBtn.onclick = null;
+      cancelBtn.onclick = null;
+      extraBtn.onclick = null;
+      modal.onclick = null;
+      document.removeEventListener('keydown', handleKey);
+      resolve(result);
+    }
+
+    function handleKey(e) {
+      if (e.key === 'Escape') cleanup(null);
+    }
+
+    okBtn.onclick = (e) => { e.stopPropagation(); cleanup(primaryValue); };
+    extraBtn.onclick = (e) => { e.stopPropagation(); cleanup(secondaryValue); };
+    cancelBtn.onclick = (e) => { e.stopPropagation(); cleanup(null); };
+    modal.onclick = (e) => { if (e.target === modal) cleanup(null); };
+
+    document.addEventListener('keydown', handleKey);
+  });
+}
+
+function populateParentFolderSelect(selectId, selectedParentId = null, excludeFolderId = null) {
+  const select = document.getElementById(selectId);
+  if (!select) return;
+
+  select.innerHTML = '';
+
+  const rootOpt = document.createElement('option');
+  rootOpt.value = '';
+  rootOpt.textContent = 'Aucun (Dossier racine)';
+  select.appendChild(rootOpt);
+
+  const excludeIds = new Set();
+  if (excludeFolderId !== null && excludeFolderId !== undefined) {
+    excludeIds.add(Number(excludeFolderId));
+    getDescendantFolderIds(Number(excludeFolderId)).forEach(id => excludeIds.add(id));
+  }
+
+  const tree = getFlattenedFolderTree(excludeIds);
+  tree.forEach(({ folder, depth }) => {
+    const opt = document.createElement('option');
+    opt.value = String(folder.id);
+    const indent = depth > 0 ? `${'— '.repeat(depth)}` : '';
+    opt.textContent = `${indent}${folder.name}`;
+    select.appendChild(opt);
+  });
+
+  select.value = selectedParentId ? String(selectedParentId) : '';
+}
+
 // ==========================================
 // MODAL DOSSIER
 // ==========================================
 
-export function openAddFolderModal() {
+export function openAddFolderModal(defaultParentId = null) {
   const modal = document.getElementById('folder-modal');
   const title = document.getElementById('folder-modal-title');
   const idInput = document.getElementById('folder-id');
   const nameInput = document.getElementById('folder-name-input');
   const weeklyInput = document.getElementById('folder-weekly-input');
 
-  title.textContent = "Nouveau dossier";
+  const cleanParentId = typeof defaultParentId === 'number' || (typeof defaultParentId === 'string' && defaultParentId.trim())
+    ? Number(defaultParentId)
+    : null;
+  const parentFolder = cleanParentId ? state.folders.find(f => Number(f.id) === cleanParentId) : null;
+
+  title.textContent = parentFolder ? `Nouveau sous-dossier dans "${parentFolder.name}"` : "Nouveau dossier";
   idInput.value = '';
   nameInput.value = '';
   weeklyInput.checked = false;
   const submitBtn = document.getElementById('folder-submit-btn');
-  if (submitBtn) submitBtn.textContent = "Créer le dossier";
+  if (submitBtn) submitBtn.textContent = parentFolder ? "Créer le sous-dossier" : "Créer le dossier";
+
+  populateParentFolderSelect('folder-parent-select', cleanParentId, null);
 
   const defaultRadio = document.querySelector('input[name="folder-bg-type"][value="default"]');
   if (defaultRadio) defaultRadio.checked = true;
@@ -145,7 +300,7 @@ export function openAddFolderModal() {
   updateFolderBgControlsUI();
 
   selectIcon('folder');
-  selectColor('#4f46e5');
+  selectColor(parentFolder?.color || '#4f46e5');
   modal.classList.remove('hidden');
   nameInput.focus();
 }
@@ -166,6 +321,8 @@ export function openEditFolderModal(folderId) {
   weeklyInput.checked = Boolean(folder.auto_reset_weekly);
   const submitBtn = document.getElementById('folder-submit-btn');
   if (submitBtn) submitBtn.textContent = "Enregistrer les modifications";
+
+  populateParentFolderSelect('folder-parent-select', folder.parent_id || null, folder.id);
 
   const bgType = folder.bg_type || 'default';
   const radio = document.querySelector(`input[name="folder-bg-type"][value="${bgType}"]`);
@@ -393,8 +550,13 @@ export async function handleFolderSubmit(e) {
     return;
   }
 
+  const parentSelect = document.getElementById('folder-parent-select');
+  const rawParentVal = parentSelect ? parentSelect.value : '';
+  const parentId = rawParentVal ? parseInt(rawParentVal, 10) : null;
+
   const folderData = { 
     name, 
+    parent_id: parentId,
     icon, 
     color, 
     auto_reset_weekly: autoResetWeekly,
@@ -404,24 +566,41 @@ export async function handleFolderSubmit(e) {
     bg_angle: bgAngle
   };
 
+  const stayingOnOrgChart = state.currentView === 'orgchart';
+
   try {
     if (folderId) {
       const updated = await api(`/api/folders/${folderId}`, 'PUT', folderData);
       if (updated) {
         const idx = state.folders.findIndex(f => Number(f.id) === parseInt(folderId, 10));
         if (idx !== -1) state.folders[idx] = updated;
-        selectFolderView(parseInt(folderId, 10));
+        if (parentId) {
+          state.collapsedFolders.delete(parentId);
+          saveCollapsedFolders();
+        }
+        if (!stayingOnOrgChart) {
+          selectFolderView(parseInt(folderId, 10));
+        }
+        showToast(`Dossier "${updated.name}" mis à jour.`, "success");
       } else {
-        await showNotificationDialog("Impossible de modifier le dossier.", "Erreur", "alert-circle");
+        showToast("Impossible de modifier le dossier.", "error");
         return;
       }
     } else {
       const created = await api('/api/folders', 'POST', folderData);
       if (created) {
         state.folders.push(created);
-        selectFolderView(created.id);
+        if (parentId) {
+          state.collapsedFolders.delete(parentId);
+          state.orgchartCollapsed.delete(parentId);
+          saveCollapsedFolders();
+        }
+        if (!stayingOnOrgChart) {
+          selectFolderView(created.id);
+        }
+        showToast(`Dossier "${created.name}" créé.`, "success");
       } else {
-        await showNotificationDialog("Impossible de créer le dossier.", "Erreur", "alert-circle");
+        showToast("Impossible de créer le dossier.", "error");
         return;
       }
     }
@@ -431,8 +610,82 @@ export async function handleFolderSubmit(e) {
     renderFolders();
   } catch (err) {
     console.error("Erreur lors de la sauvegarde du dossier:", err);
-    await showNotificationDialog("Une erreur est survenue lors de l'enregistrement du dossier.", "Erreur", "alert-circle");
+    showToast("Une erreur est survenue lors de l'enregistrement du dossier.", "error");
   }
+}
+
+// ==========================================
+// MODAL ÉDITION COMPLÈTE DE TÂCHE
+// ==========================================
+
+export function openEditTaskModal(taskId) {
+  const task = state.tasks.find(t => t.id === taskId);
+  if (!task) return;
+
+  const modal = document.getElementById('task-edit-modal');
+  if (!modal) return;
+
+  document.getElementById('edit-task-id').value = String(task.id);
+  document.getElementById('edit-task-title').value = task.title || '';
+  document.getElementById('edit-task-priority').value = task.priority || 'normal';
+  document.getElementById('edit-task-due-date').value = task.due_date || '';
+  document.getElementById('edit-task-has-progress').checked = Boolean(task.has_progress);
+
+  const folderSelect = document.getElementById('edit-task-folder');
+  if (folderSelect) {
+    folderSelect.innerHTML = '';
+    const tree = getFlattenedFolderTree();
+    tree.forEach(({ folder, depth }) => {
+      const opt = document.createElement('option');
+      opt.value = String(folder.id);
+      opt.textContent = `${depth > 0 ? '— '.repeat(depth) : ''}${folder.name}`;
+      folderSelect.appendChild(opt);
+    });
+    if (task.folder_id) {
+      folderSelect.value = String(task.folder_id);
+    }
+  }
+
+  modal.classList.remove('hidden');
+  document.getElementById('edit-task-title')?.focus();
+}
+
+export function closeTaskModal() {
+  document.getElementById('task-edit-modal')?.classList.add('hidden');
+}
+
+export async function handleTaskEditSubmit(e) {
+  e.preventDefault();
+  const taskId = parseInt(document.getElementById('edit-task-id').value, 10);
+  const title = document.getElementById('edit-task-title').value.trim();
+  const folderIdVal = document.getElementById('edit-task-folder').value;
+  const folder_id = folderIdVal ? parseInt(folderIdVal, 10) : null;
+  const priority = document.getElementById('edit-task-priority').value || 'normal';
+  const due_date = document.getElementById('edit-task-due-date').value || null;
+  const has_progress = document.getElementById('edit-task-has-progress').checked ? 1 : 0;
+
+  if (!taskId || !title) return;
+
+  const updated = await api(`/api/tasks/${taskId}`, 'PUT', {
+    title,
+    folder_id,
+    priority,
+    due_date,
+    has_progress
+  });
+
+  if (!updated) {
+    showToast("Erreur lors de l'enregistrement de la tâche.", "error");
+    return;
+  }
+
+  const idx = state.tasks.findIndex(t => t.id === taskId);
+  if (idx !== -1) state.tasks[idx] = updated;
+
+  closeTaskModal();
+  renderFolders();
+  renderTasks();
+  showToast("Tâche mise à jour.", "success");
 }
 
 // ==========================================

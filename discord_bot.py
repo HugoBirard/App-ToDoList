@@ -20,6 +20,7 @@ Commandes Discord disponibles dans votre salon :
     !todo help            -> Affiche ce menu d'aide
 """
 
+import asyncio
 import os
 import sys
 import json
@@ -29,16 +30,36 @@ import urllib.error
 # URL de l'API locale ou distante de ToDoList
 TODOLIST_API = os.environ.get("TODOLIST_API", "http://127.0.0.1:4848").rstrip("/")
 
+
+def _extract_cli_flag(flag_name):
+    """Extrait la valeur d'une option CLI --flag val ou --flag=val."""
+    for idx, arg in enumerate(sys.argv[1:], start=1):
+        if arg.startswith(f"{flag_name}="):
+            return arg.split("=", 1)[1].strip().strip("'\"")
+        if arg == flag_name and idx + 1 < len(sys.argv):
+            return sys.argv[idx + 1].strip().strip("'\"")
+    return ""
+
+
+# Jeton Bearer optionnel pour se connecter à un serveur lancé avec --share / --token
+TODOLIST_API_TOKEN = _extract_cli_flag("--api-token") or os.environ.get("TODOLIST_TOKEN", "").strip().strip("'\"")
+
+
 def resolve_bot_token():
     """Récupère et nettoie le token Discord depuis les arguments CLI, l'environnement ou les fichiers."""
     # 1. Argument en ligne de commande (--token <token> ou argument libre)
-    if "--token" in sys.argv:
-        try:
-            idx = sys.argv.index("--token")
-            return sys.argv[idx + 1].strip().strip("'\"")
-        except (IndexError, ValueError):
-            pass
+    cli_token = _extract_cli_flag("--token")
+    if cli_token:
+        return cli_token
+
+    skip_next = False
     for arg in sys.argv[1:]:
+        if skip_next:
+            skip_next = False
+            continue
+        if arg in ("--token", "--api-token", "--api-url"):
+            skip_next = True
+            continue
         if not arg.startswith("-") and len(arg) > 20:
             return arg.strip().strip("'\"")
 
@@ -73,20 +94,50 @@ except ImportError:
     sys.exit(1)
 
 
-def api_request(path, method="GET", data=None):
-    """Effectue un appel HTTP vers l'API ToDoList."""
+def _api_request_sync(path, method="GET", data=None):
+    """Effectue un appel HTTP synchrone vers l'API ToDoList (exécuté dans un thread via asyncio.to_thread)."""
     url = f"{TODOLIST_API}{path}"
-    headers = {"Content-Type": "application/json", "User-Agent": "ToDoList-DiscordBot/2.0"}
+    headers = {"Content-Type": "application/json", "User-Agent": "ToDoList-DiscordBot/2.1"}
+    if TODOLIST_API_TOKEN:
+        headers["Authorization"] = f"Bearer {TODOLIST_API_TOKEN}"
     body = json.dumps(data).encode("utf-8") if data else None
 
     req = urllib.request.Request(url, data=body, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:
             return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            return {"error": "Non autorisé (401). Fournissez le jeton serveur via TODOLIST_TOKEN ou --api-token."}
+        return {"error": f"Erreur HTTP {e.code} sur {TODOLIST_API}"}
     except urllib.error.URLError as e:
         return {"error": f"Impossible de contacter ToDoList sur {TODOLIST_API} : {e.reason}"}
     except Exception as e:
         return {"error": str(e)}
+
+
+async def api_request(path, method="GET", data=None):
+    """Wrapper asynchrone non-bloquant pour les appels API depuis les commandes discord.py."""
+    return await asyncio.to_thread(_api_request_sync, path, method, data)
+
+
+def _chunk_lines(lines, max_len=1000):
+    """Découpe une liste de lignes en blocs <= max_len caractères (limite Embed Discord = 1024)."""
+    chunks = []
+    current = []
+    cur_len = 0
+    for line in lines:
+        add_len = len(line) + (1 if current else 0)
+        if current and cur_len + add_len > max_len:
+            chunks.append("\n".join(current))
+            current = [line[:max_len]]
+            cur_len = len(current[0])
+        else:
+            current.append(line[:max_len])
+            cur_len += add_len
+    if current:
+        chunks.append("\n".join(current))
+    return chunks
 
 
 intents = discord.Intents.default()
@@ -113,7 +164,7 @@ async def todo_group(ctx):
 @todo_group.command(name="list")
 async def todo_list(ctx):
     """Affiche la liste des tâches actuelles classées par dossier."""
-    data = api_request("/api/data")
+    data = await api_request("/api/data")
     if "error" in data:
         await ctx.send(f"❌ {data['error']}\n*Vérifiez que votre application ToDoList est bien lancée.*")
         return
@@ -152,12 +203,18 @@ async def todo_list(ctx):
         f_name = folders.get(t.get("folder_id"), "Général")
         grouped.setdefault(f_name, []).append(t)
 
+    field_count = 0
     for f_name, t_list in grouped.items():
         lines = []
         for t in t_list:
             prio = prio_emojis.get(t.get("priority"), "🟢")
             lines.append(f"`#{t['id']}` {prio} **{t['title']}**")
-        embed.add_field(name=f"📁 {f_name}", value="\n".join(lines), inline=False)
+        for part_idx, chunk in enumerate(_chunk_lines(lines)):
+            if field_count >= 25:
+                break
+            field_title = f"📁 {f_name}" if part_idx == 0 else f"📁 {f_name} (suite)"
+            embed.add_field(name=field_title, value=chunk, inline=False)
+            field_count += 1
 
     embed.set_footer(text="Pour terminer une tâche : !todo done <id> | Pour ajouter : !todo add <titre>")
     await ctx.send(embed=embed)
@@ -171,7 +228,7 @@ async def todo_add(ctx, *, title: str = None):
         return
 
     author_name = ctx.author.display_name
-    res = api_request("/api/tasks", method="POST", data={
+    res = await api_request("/api/tasks", method="POST", data={
         "title": title,
         "author": author_name,
         "priority": "normal"
@@ -200,7 +257,7 @@ async def todo_done(ctx, task_id: int = None):
         return
 
     author_name = ctx.author.display_name
-    res = api_request(f"/api/tasks/{task_id}", method="PUT", data={
+    res = await api_request(f"/api/tasks/{task_id}", method="PUT", data={
         "completed": 1,
         "author": author_name
     })
@@ -221,8 +278,8 @@ async def todo_done(ctx, task_id: int = None):
 
 @todo_group.command(name="folders")
 async def todo_folders(ctx):
-    """Affiche la liste des dossiers du projet."""
-    data = api_request("/api/data")
+    """Affiche la liste des dossiers du projet (avec hiérarchie)."""
+    data = await api_request("/api/data")
     if "error" in data:
         await ctx.send(f"❌ {data['error']}")
         return
@@ -232,9 +289,21 @@ async def todo_folders(ctx):
         await ctx.send("Aucun dossier créé.")
         return
 
+    by_parent = {}
+    for f in folders:
+        by_parent.setdefault(f.get("parent_id"), []).append(f)
+
+    lines = []
+
+    def _walk(pid, depth):
+        for f in by_parent.get(pid, []):
+            indent = "　" * depth + ("└─ " if depth > 0 else "• ")
+            lines.append(f"{indent}**{f['name']}** (ID: `{f['id']}`)")
+            _walk(f["id"], depth + 1)
+
+    _walk(None, 0)
     embed = discord.Embed(title="📁 Dossiers du Projet", color=0x8B5CF6)
-    lines = [f"• **{f['name']}** (ID: `{f['id']}`)" for f in folders]
-    embed.description = "\n".join(lines)
+    embed.description = "\n".join(lines)[:4000]
     embed.set_footer(text="ToDoList • Projet d'équipe")
     await ctx.send(embed=embed)
 

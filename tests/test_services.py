@@ -326,6 +326,52 @@ class ServicesTestCase(unittest.TestCase):
         self.service.delete_task(task["id"])
         self.assertGreater(self.service.get_salon_version(salon_id), v_after_update)
 
+    def test_nested_folders_hierarchy_cycle_protection_and_recursive_delete(self):
+        root = self.service.create_folder({"name": "Projet Principal"})
+        sub = self.service.create_folder({"name": "Backend", "parent_id": root["id"]})
+        sub_sub = self.service.create_folder({"name": "API", "parent_id": sub["id"]})
+
+        self.assertIsNone(root["parent_id"])
+        self.assertEqual(sub["parent_id"], root["id"])
+        self.assertEqual(sub_sub["parent_id"], sub["id"])
+
+        with self.assertRaises(ValueError):
+            self.service.update_folder(root["id"], {"parent_id": root["id"]})
+
+        with self.assertRaises(ValueError):
+            self.service.update_folder(root["id"], {"parent_id": sub_sub["id"]})
+
+        t = self.service.create_task({"title": "Endpoint REST", "folder_id": sub_sub["id"]})
+        self.service.delete_folder(root["id"])
+
+        data = self.service.get_all_data()
+        folder_ids = {f["id"] for f in data["folders"]}
+        task_ids = {task["id"] for task in data["tasks"]}
+        self.assertNotIn(root["id"], folder_ids)
+        self.assertNotIn(sub["id"], folder_ids)
+        self.assertNotIn(sub_sub["id"], folder_ids)
+        self.assertNotIn(t["id"], task_ids)
+
+    def test_backup_preserves_nested_folder_hierarchy(self):
+        parent = self.service.create_folder({"name": "Université"})
+        child = self.service.create_folder({"name": "Algèbre", "parent_id": parent["id"]})
+        self.service.create_task({"title": "Réviser TD 1", "folder_id": child["id"]})
+
+        backup = self.service.export_backup()
+        restored = self.service.import_backup(backup, mode="replace")
+
+        restored_parent = next(f for f in restored["folders"] if f["name"] == "Université")
+        restored_child = next(f for f in restored["folders"] if f["name"] == "Algèbre")
+        self.assertEqual(restored_child["parent_id"], restored_parent["id"])
+
+    def test_revision_increments_on_task_status_change(self):
+        task = self.service.create_task({"title": "Tâche WAL Sync"})
+        rev_before = self.service.check_updates()["revision"]
+
+        self.service.update_task(task["id"], {"completed": 1})
+        rev_after = self.service.check_updates()["revision"]
+        self.assertGreater(rev_after, rev_before)
+
 
 if __name__ == "__main__":
     unittest.main()

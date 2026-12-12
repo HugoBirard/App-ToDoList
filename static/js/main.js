@@ -6,7 +6,7 @@
 import { state } from './state.js';
 import { fetchInitialData } from './api.js';
 import { initTheme, toggleTheme, applyActiveBackground } from './theme.js';
-import { initCustomDropdowns, updateFolderDropdown } from './components/dropdowns.js';
+import { initCustomDropdowns, updateFolderDropdown, setDropdownValue } from './components/dropdowns.js';
 import { 
   initColorPopover, 
   openColorPopover, 
@@ -15,8 +15,10 @@ import {
 import { 
   renderFolders, 
   selectQuickView, 
+  selectOrgChartView,
   resetCurrentFolderWeek 
 } from './components/folders.js';
+import { initOrgChartUI } from './components/orgchart.js';
 import { 
   renderTasks, 
   handleAddTask, 
@@ -38,6 +40,8 @@ import {
   openAddFolderModal, 
   closeFolderModal, 
   handleFolderSubmit, 
+  closeTaskModal,
+  handleTaskEditSubmit,
   openThemeModal, 
   closeThemeModal, 
   saveMainTheme, 
@@ -73,6 +77,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   initFolderBackgroundUpload();
   initUpdateUI();
   initCoffeeFeature();
+  initOrgChartUI();
   setupEventListeners();
 });
 
@@ -103,6 +108,17 @@ function setupEventListeners() {
   // Initialisation des listes déroulantes personnalisées
   initCustomDropdowns();
 
+  // Tri des tâches
+  const sortSelect = document.getElementById('task-sort-select');
+  if (sortSelect) {
+    setDropdownValue('task-sort-dropdown', 'task-sort-select', state.sortBy);
+    sortSelect.addEventListener('change', () => {
+      state.sortBy = sortSelect.value || 'default';
+      localStorage.setItem('todolist_sort_by', state.sortBy);
+      renderTasks();
+    });
+  }
+
   // Navigation Rapide
   document.querySelectorAll('.quick-views .nav-item').forEach(btn => {
     btn.addEventListener('click', () => selectQuickView(btn.dataset.view));
@@ -121,11 +137,14 @@ function setupEventListeners() {
   // Recherche dynamique
   const searchInput = document.getElementById('search-input');
   const clearSearchBtn = document.getElementById('clear-search-btn');
+  const searchKbd = document.getElementById('search-kbd');
 
   if (searchInput) {
     searchInput.addEventListener('input', (e) => {
       state.searchQuery = e.target.value;
-      if (clearSearchBtn) clearSearchBtn.classList.toggle('hidden', !state.searchQuery);
+      const hasQuery = Boolean(state.searchQuery);
+      if (clearSearchBtn) clearSearchBtn.classList.toggle('hidden', !hasQuery);
+      if (searchKbd) searchKbd.classList.toggle('hidden', hasQuery);
       renderTasks();
     });
   }
@@ -138,6 +157,7 @@ function setupEventListeners() {
       }
       state.searchQuery = '';
       clearSearchBtn.classList.add('hidden');
+      if (searchKbd) searchKbd.classList.remove('hidden');
       renderTasks();
     });
   }
@@ -299,12 +319,18 @@ function setupEventListeners() {
   // Modal Dossier
   const addFolderBtn = document.getElementById('add-folder-btn');
   if (addFolderBtn) {
-    addFolderBtn.addEventListener('click', openAddFolderModal);
+    addFolderBtn.addEventListener('click', () => openAddFolderModal(null));
   }
 
   const folderForm = document.getElementById('folder-form');
   if (folderForm) {
     folderForm.addEventListener('submit', handleFolderSubmit);
+  }
+
+  // Modal Édition Complète de Tâche
+  const taskEditForm = document.getElementById('task-edit-form');
+  if (taskEditForm) {
+    taskEditForm.addEventListener('submit', handleTaskEditSubmit);
   }
 
   document.querySelectorAll('input[name="folder-bg-type"]').forEach(r => {
@@ -376,6 +402,7 @@ function setupEventListeners() {
     btn.addEventListener('click', () => {
       closeColorPopover();
       closeFolderModal();
+      closeTaskModal();
       closeThemeModal();
     });
   });
@@ -386,6 +413,15 @@ function setupEventListeners() {
       if (e.target === folderModal) {
         closeColorPopover();
         closeFolderModal();
+      }
+    });
+  }
+
+  const taskEditModal = document.getElementById('task-edit-modal');
+  if (taskEditModal) {
+    taskEditModal.addEventListener('click', (e) => {
+      if (e.target === taskEditModal) {
+        closeTaskModal();
       }
     });
   }
@@ -418,11 +454,44 @@ function setupEventListeners() {
     toggleSidebarBtn.addEventListener('click', () => sidebar.classList.remove('open'));
   }
 
-  // Raccourcis clavier (Escape)
+  // Raccourcis clavier globaux (Escape, Ctrl+K ou /, Alt+N, Alt+O)
   document.addEventListener('keydown', (e) => {
+    const tag = (document.activeElement?.tagName || '').toLowerCase();
+    const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select' || document.activeElement?.isContentEditable;
+
     if (e.key === 'Escape') {
+      closeColorPopover();
       closeFolderModal();
+      closeTaskModal();
       closeThemeModal();
+      return;
+    }
+
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      if (state.currentView === 'orgchart') selectQuickView('all');
+      document.getElementById('search-input')?.focus();
+      return;
+    }
+
+    if (!isTyping && e.key === '/') {
+      e.preventDefault();
+      if (state.currentView === 'orgchart') selectQuickView('all');
+      document.getElementById('search-input')?.focus();
+      return;
+    }
+
+    if (e.altKey && e.key.toLowerCase() === 'n') {
+      e.preventDefault();
+      if (state.currentView === 'orgchart') selectQuickView('all');
+      document.getElementById('new-task-input')?.focus();
+      return;
+    }
+
+    if (e.altKey && e.key.toLowerCase() === 'o') {
+      e.preventDefault();
+      if (state.currentView === 'orgchart') selectQuickView('all');
+      else selectOrgChartView();
     }
   });
 }

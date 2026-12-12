@@ -9,26 +9,50 @@ import re
 import shutil
 import threading
 import time
-from datetime import datetime, timedelta
-from .config import DEFAULT_DB_PATH, get_current_db_path, load_local_config, save_local_config
+from datetime import datetime, timedelta, timezone
+from .config import DEFAULT_DB_PATH, DEFAULT_PRO_BG, get_current_db_path, load_local_config, save_local_config
 from .database import get_connection, init_db
 from .discord import notify_task_created, notify_task_status_changed, notify_task_deleted, notify_folder_created
 
 logger = logging.getLogger("todolist.services")
 
 _HEX_COLOR = re.compile(r"^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
+_SAFE_GRADIENT = re.compile(
+    r"^linear-gradient\(\s*\d{1,3}deg\s*(?:,\s*#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?:\s+\d{1,3}%)?\s*){2,6}\)$"
+)
+_SAFE_LOCAL_ASSET_BG = re.compile(
+    r"""^url\(\s*["']?/assets/[a-zA-Z0-9_./?=&%-]+["']?\s*\)(?:\s+[a-zA-Z0-9#/%.-]+)*$"""
+)
 _VALID_BG_TYPES = {"default", "solid", "gradient", "preset", "image", "custom"}
+_VALID_PRIORITIES = {"low", "normal", "high", "urgent"}
 _VALID_PRESET_KEYS = {
     "pro-dark", "carbon", "midnight", "slate", "emerald", "violet",
     "street", "techno", "cyberpunk", "y2k", "arcade", "luxury", "zen", "lava"
 }
 SENSITIVE_SETTINGS_KEYS = {"discord_webhook_url"}
+INTERNAL_SETTINGS_KEYS = {"_db_revision"}
 
 
 def _safe_color(value, default="#6366f1"):
     """Valide et retourne une couleur hexadécimale sûre (évite injections CSS/HTML)."""
     v = str(value or "").strip()
     return v if _HEX_COLOR.match(v) else default
+
+
+def _safe_main_background(value, default=DEFAULT_PRO_BG):
+    """Valide un fond principal CSS (hex, linear-gradient strict ou asset local /assets/)."""
+    v = str(value or "").strip()
+    if not v or any(bad in v for bad in (";", "<", ">", "javascript:", "http://", "https://")):
+        return default
+    if _HEX_COLOR.match(v) or _SAFE_GRADIENT.match(v) or _SAFE_LOCAL_ASSET_BG.match(v):
+        return v
+    return default
+
+
+def _safe_priority(value, default="normal"):
+    """Valide le niveau de priorité selon une liste blanche."""
+    v = str(value or "").strip().lower()
+    return v if v in _VALID_PRIORITIES else default
 
 
 def _safe_bg_type(value, default="default"):
@@ -85,6 +109,64 @@ class TodoService:
         if self.db_path:
             return get_connection(self.db_path)
         return get_connection()
+
+    @staticmethod
+    def _bump_revision(cursor):
+        """Incrémente le compteur de révision interne (détection fiable des changements en mode WAL)."""
+        cursor.execute(
+            """INSERT INTO settings (key, value) VALUES ('_db_revision', '1')
+               ON CONFLICT(key) DO UPDATE SET value = CAST(COALESCE(CAST(value AS INTEGER), 0) + 1 AS TEXT)"""
+        )
+
+    @staticmethod
+    def _effective_mtime(db_path):
+        """Retourne le mtime le plus récent entre la base principale et son fichier WAL."""
+        mtimes = []
+        for candidate in (db_path, f"{db_path}-wal"):
+            if os.path.exists(candidate):
+                try:
+                    mtimes.append(os.path.getmtime(candidate))
+                except OSError:
+                    pass
+        return max(mtimes) if mtimes else 0
+
+    @staticmethod
+    def _get_descendant_ids(cursor, folder_id):
+        """Retourne l'ensemble des identifiants des sous-dossiers descendants d'un dossier."""
+        cursor.execute("SELECT id, parent_id FROM folders")
+        children_map = {}
+        for row in cursor.fetchall():
+            pid = row["parent_id"]
+            if pid is not None:
+                children_map.setdefault(pid, []).append(row["id"])
+
+        descendants = set()
+        stack = list(children_map.get(folder_id, []))
+        while stack:
+            curr = stack.pop()
+            if curr not in descendants:
+                descendants.add(curr)
+                stack.extend(children_map.get(curr, []))
+        return descendants
+
+    def _validate_parent_id(self, cursor, parent_id, exclude_folder_id=None):
+        """Valide un parent_id (None ou dossier existant) et interdit tout cycle hiérarchique."""
+        if parent_id is None or parent_id == "" or parent_id == 0:
+            return None
+        pid = _safe_int(parent_id, default=None)
+        if pid is None or pid <= 0:
+            return None
+
+        if exclude_folder_id is not None:
+            if pid == exclude_folder_id:
+                raise ValueError("Un dossier ne peut pas être son propre parent.")
+            if pid in self._get_descendant_ids(cursor, exclude_folder_id):
+                raise ValueError("Un dossier ne peut pas être déplacé dans l'un de ses sous-dossiers.")
+
+        cursor.execute("SELECT id FROM folders WHERE id = ?", (pid,))
+        if not cursor.fetchone():
+            return None
+        return pid
 
     def _get_salon_id_for_folder(self, folder_id):
         if not folder_id:
@@ -195,9 +277,11 @@ class TodoService:
 
         conn.close()
 
-        # Masquer les données sensibles (ex: webhook Discord)
+        # Masquer les données sensibles (ex: webhook Discord) et exclure les clés internes
         safe_settings = {}
         for k, v in raw_settings.items():
+            if k in INTERNAL_SETTINGS_KEYS:
+                continue
             if k in SENSITIVE_SETTINGS_KEYS and v:
                 safe_settings[k] = "••••" + str(v)[-4:] if len(str(v)) > 4 else "••••"
             else:
@@ -213,43 +297,49 @@ class TodoService:
             conn = self._conn()
             own_conn = True
 
-        cursor = conn.cursor()
-        cursor.execute("SELECT id, name, last_reset_at FROM folders WHERE auto_reset_weekly = 1")
-        folders = cursor.fetchall()
-        now = datetime.now()
+        try:
+            cursor = conn.cursor()
+            cursor.execute("SELECT id, name, last_reset_at FROM folders WHERE auto_reset_weekly = 1")
+            folders = cursor.fetchall()
+            now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+            any_reset = False
 
-        for f in folders:
-            folder_id = f["id"]
-            last_reset = f["last_reset_at"]
-            should_reset = False
+            for f in folders:
+                folder_id = f["id"]
+                last_reset = f["last_reset_at"]
+                should_reset = False
 
-            if not last_reset:
-                should_reset = True
-            else:
-                try:
-                    date_str = str(last_reset)[:19].replace("T", " ")
-                    last_dt = datetime.strptime(date_str, "%Y-%m-%d %H:%M:%S")
-                    if (now - last_dt) >= timedelta(days=7):
-                        should_reset = True
-                except Exception:
-                    logger.debug("Date last_reset_at invalide pour dossier %s", folder_id, exc_info=True)
+                if not last_reset:
                     should_reset = True
+                else:
+                    try:
+                        date_str = str(last_reset)[:19].replace("T", " ")
+                        last_dt = datetime.strptime(date_str, "%Y-%m-%d %H:%M:%S")
+                        if (now_utc - last_dt) >= timedelta(days=7):
+                            should_reset = True
+                    except Exception:
+                        logger.debug("Date last_reset_at invalide pour dossier %s", folder_id, exc_info=True)
+                        should_reset = True
 
-            if should_reset:
-                cursor.execute("""
-                    UPDATE tasks 
-                    SET completed = 0, progress = 0, completed_at = NULL 
-                    WHERE folder_id = ?
-                """, (folder_id,))
-                cursor.execute("""
-                    UPDATE folders 
-                    SET last_reset_at = CURRENT_TIMESTAMP 
-                    WHERE id = ?
-                """, (folder_id,))
+                if should_reset:
+                    cursor.execute("""
+                        UPDATE tasks 
+                        SET completed = 0, progress = 0, completed_at = NULL 
+                        WHERE folder_id = ?
+                    """, (folder_id,))
+                    cursor.execute("""
+                        UPDATE folders 
+                        SET last_reset_at = CURRENT_TIMESTAMP 
+                        WHERE id = ?
+                    """, (folder_id,))
+                    any_reset = True
 
-        conn.commit()
-        if own_conn:
-            conn.close()
+            if any_reset:
+                self._bump_revision(cursor)
+            conn.commit()
+        finally:
+            if own_conn:
+                conn.close()
 
     def _trigger_discord(self, action_type, **kwargs):
         """Déclenche les notifications Discord de façon asynchrone si le service est activé."""
@@ -724,42 +814,52 @@ class TodoService:
 
     def create_folder(self, data):
         conn = self._conn()
-        cursor = conn.cursor()
-        name = str(data.get("name") or "Nouveau dossier").strip()[:100]
-        icon = str(data.get("icon") or "folder")[:50]
-        color = _safe_color(data.get("color"), default="#4f46e5")
-        auto_reset_weekly = 1 if data.get("auto_reset_weekly") else 0
-        bg_type = _safe_bg_type(data.get("bg_type"), default="default")
-        bg_color1 = _safe_bg_value(data.get("bg_color1"), bg_type)
-        bg_color2 = _safe_color(data.get("bg_color2"), default="") if data.get("bg_color2") else ""
-        bg_angle = _safe_int(data.get("bg_angle", 135), default=135, min_val=0, max_val=360)
+        try:
+            cursor = conn.cursor()
+            name = str(data.get("name") or "Nouveau dossier").strip()[:100]
+            icon = str(data.get("icon") or "folder")[:50]
+            color = _safe_color(data.get("color"), default="#4f46e5")
+            auto_reset_weekly = 1 if data.get("auto_reset_weekly") else 0
+            bg_type = _safe_bg_type(data.get("bg_type"), default="default")
+            bg_color1 = _safe_bg_value(data.get("bg_color1"), bg_type)
+            bg_color2 = _safe_color(data.get("bg_color2"), default="") if data.get("bg_color2") else ""
+            bg_angle = _safe_int(data.get("bg_angle", 135), default=135, min_val=0, max_val=360)
+            parent_id = self._validate_parent_id(cursor, data.get("parent_id"))
 
-        # Assigner à un salon valide
-        salon_id = _safe_int(data.get("salon_id"), default=None)
-        if salon_id is not None:
-            cursor.execute("SELECT id FROM salons WHERE id = ?", (salon_id,))
-            if not cursor.fetchone():
+            # Assigner à un salon valide (hérite du salon du parent si sous-dossier)
+            salon_id = _safe_int(data.get("salon_id"), default=None)
+            if parent_id is not None and salon_id is None:
+                cursor.execute("SELECT salon_id FROM folders WHERE id = ?", (parent_id,))
+                p_row = cursor.fetchone()
+                if p_row and p_row["salon_id"]:
+                    salon_id = p_row["salon_id"]
+
+            if salon_id is not None:
+                cursor.execute("SELECT id FROM salons WHERE id = ?", (salon_id,))
+                if not cursor.fetchone():
+                    cursor.execute("SELECT id FROM salons ORDER BY position ASC, id ASC LIMIT 1")
+                    first_s = cursor.fetchone()
+                    salon_id = first_s["id"] if first_s else 1
+            else:
                 cursor.execute("SELECT id FROM salons ORDER BY position ASC, id ASC LIMIT 1")
                 first_s = cursor.fetchone()
                 salon_id = first_s["id"] if first_s else 1
-        else:
-            cursor.execute("SELECT id FROM salons ORDER BY position ASC, id ASC LIMIT 1")
-            first_s = cursor.fetchone()
-            salon_id = first_s["id"] if first_s else 1
 
-        cursor.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM folders WHERE salon_id = ?", (salon_id,))
-        next_pos = cursor.fetchone()[0]
+            cursor.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM folders WHERE salon_id = ?", (salon_id,))
+            next_pos = cursor.fetchone()[0]
 
-        cursor.execute(
-            """INSERT INTO folders (salon_id, name, icon, color, auto_reset_weekly, bg_type, bg_color1, bg_color2, bg_angle, position) 
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (salon_id, name, icon, color, auto_reset_weekly, bg_type, bg_color1, bg_color2, bg_angle, next_pos)
-        )
-        conn.commit()
-        new_id = cursor.lastrowid
-        cursor.execute("SELECT * FROM folders WHERE id = ?", (new_id,))
-        created = dict(cursor.fetchone())
-        conn.close()
+            cursor.execute(
+                """INSERT INTO folders (salon_id, parent_id, name, icon, color, auto_reset_weekly, bg_type, bg_color1, bg_color2, bg_angle, position) 
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (salon_id, parent_id, name, icon, color, auto_reset_weekly, bg_type, bg_color1, bg_color2, bg_angle, next_pos)
+            )
+            new_id = cursor.lastrowid
+            self._bump_revision(cursor)
+            conn.commit()
+            cursor.execute("SELECT * FROM folders WHERE id = ?", (new_id,))
+            created = dict(cursor.fetchone())
+        finally:
+            conn.close()
         self.bump_salon_version(salon_id)
         self._trigger_discord("folder_created", folder_name=created.get("name", "Nouveau dossier"), author=data.get("author"), salon_id=salon_id)
         return created
@@ -769,76 +869,97 @@ class TodoService:
         if not isinstance(folder_ids, (list, tuple)):
             return False
         conn = self._conn()
-        cursor = conn.cursor()
-        for idx, fid in enumerate(folder_ids):
-            safe_id = _safe_int(fid, None)
-            if safe_id is not None:
-                cursor.execute("UPDATE folders SET position = ? WHERE id = ?", (idx, safe_id))
-        conn.commit()
-        conn.close()
+        try:
+            cursor = conn.cursor()
+            for idx, fid in enumerate(folder_ids):
+                safe_id = _safe_int(fid, None)
+                if safe_id is not None:
+                    cursor.execute("UPDATE folders SET position = ? WHERE id = ?", (idx, safe_id))
+            self._bump_revision(cursor)
+            conn.commit()
+        finally:
+            conn.close()
         self.bump_salon_version()
         return True
 
     def update_folder(self, folder_id, data):
         conn = self._conn()
-        cursor = conn.cursor()
-        fields = []
-        values = []
+        try:
+            cursor = conn.cursor()
+            cursor.execute("SELECT id FROM folders WHERE id = ?", (folder_id,))
+            if not cursor.fetchone():
+                return None
 
-        if "name" in data:
-            fields.append("name = ?")
-            values.append(str(data["name"]).strip()[:100])
-        if "salon_id" in data:
-            s_id = _safe_int(data["salon_id"], None)
-            if s_id:
-                cursor.execute("SELECT id FROM salons WHERE id = ?", (s_id,))
-                if cursor.fetchone():
-                    fields.append("salon_id = ?")
-                    values.append(s_id)
-        if "icon" in data:
-            fields.append("icon = ?")
-            values.append(str(data["icon"])[:50])
-        if "color" in data:
-            fields.append("color = ?")
-            values.append(_safe_color(data["color"], default="#4f46e5"))
-        if "auto_reset_weekly" in data:
-            fields.append("auto_reset_weekly = ?")
-            values.append(1 if data["auto_reset_weekly"] else 0)
-        target_bg_type = _safe_bg_type(data["bg_type"], default="default") if "bg_type" in data else None
-        if "bg_type" in data:
-            fields.append("bg_type = ?")
-            values.append(target_bg_type)
-        if "bg_color1" in data:
-            fields.append("bg_color1 = ?")
-            values.append(_safe_bg_value(data["bg_color1"], target_bg_type or "default"))
-        if "bg_color2" in data:
-            fields.append("bg_color2 = ?")
-            values.append(_safe_color(data["bg_color2"], default="") if data["bg_color2"] else "")
-        if "bg_angle" in data:
-            fields.append("bg_angle = ?")
-            values.append(_safe_int(data["bg_angle"], default=135, min_val=0, max_val=360))
+            fields = []
+            values = []
 
-        if fields:
-            values.append(folder_id)
-            cursor.execute(f"UPDATE folders SET {', '.join(fields)} WHERE id = ?", values)
-            conn.commit()
+            if "name" in data:
+                fields.append("name = ?")
+                values.append(str(data["name"]).strip()[:100])
+            if "salon_id" in data:
+                s_id = _safe_int(data["salon_id"], None)
+                if s_id:
+                    cursor.execute("SELECT id FROM salons WHERE id = ?", (s_id,))
+                    if cursor.fetchone():
+                        fields.append("salon_id = ?")
+                        values.append(s_id)
+            if "parent_id" in data:
+                new_parent = self._validate_parent_id(cursor, data["parent_id"], exclude_folder_id=folder_id)
+                fields.append("parent_id = ?")
+                values.append(new_parent)
+            if "icon" in data:
+                fields.append("icon = ?")
+                values.append(str(data["icon"])[:50])
+            if "color" in data:
+                fields.append("color = ?")
+                values.append(_safe_color(data["color"], default="#4f46e5"))
+            if "auto_reset_weekly" in data:
+                fields.append("auto_reset_weekly = ?")
+                values.append(1 if data["auto_reset_weekly"] else 0)
+            target_bg_type = _safe_bg_type(data["bg_type"], default="default") if "bg_type" in data else None
+            if "bg_type" in data:
+                fields.append("bg_type = ?")
+                values.append(target_bg_type)
+            if "bg_color1" in data:
+                fields.append("bg_color1 = ?")
+                values.append(_safe_bg_value(data["bg_color1"], target_bg_type or "default"))
+            if "bg_color2" in data:
+                fields.append("bg_color2 = ?")
+                values.append(_safe_color(data["bg_color2"], default="") if data["bg_color2"] else "")
+            if "bg_angle" in data:
+                fields.append("bg_angle = ?")
+                values.append(_safe_int(data["bg_angle"], default=135, min_val=0, max_val=360))
 
-        cursor.execute("SELECT * FROM folders WHERE id = ?", (folder_id,))
-        row = cursor.fetchone()
-        conn.close()
-        res = dict(row) if row else None
+            if fields:
+                values.append(folder_id)
+                cursor.execute(f"UPDATE folders SET {', '.join(fields)} WHERE id = ?", values)
+                self._bump_revision(cursor)
+                conn.commit()
+
+            cursor.execute("SELECT * FROM folders WHERE id = ?", (folder_id,))
+            row = cursor.fetchone()
+            res = dict(row) if row else None
+        finally:
+            conn.close()
         if res:
             self.bump_salon_version(res.get("salon_id"))
         return res
 
     def delete_folder(self, folder_id):
+        """Supprime un dossier, tous ses sous-dossiers récursivement et toutes leurs tâches."""
         salon_id = self._get_salon_id_for_folder(folder_id)
         conn = self._conn()
-        cursor = conn.cursor()
-        cursor.execute("DELETE FROM tasks WHERE folder_id = ?", (folder_id,))
-        cursor.execute("DELETE FROM folders WHERE id = ?", (folder_id,))
-        conn.commit()
-        conn.close()
+        try:
+            cursor = conn.cursor()
+            descendants = self._get_descendant_ids(cursor, folder_id)
+            all_ids = list(descendants | {folder_id})
+            placeholders = ",".join("?" for _ in all_ids)
+            cursor.execute(f"DELETE FROM tasks WHERE folder_id IN ({placeholders})", all_ids)
+            cursor.execute(f"DELETE FROM folders WHERE id IN ({placeholders})", all_ids)
+            self._bump_revision(cursor)
+            conn.commit()
+        finally:
+            conn.close()
         if salon_id:
             self.bump_salon_version(salon_id)
         return True
@@ -847,19 +968,22 @@ class TodoService:
         """Réinitialise immédiatement les tâches d'un dossier (non faites, 0%)."""
         salon_id = self._get_salon_id_for_folder(folder_id)
         conn = self._conn()
-        cursor = conn.cursor()
-        cursor.execute("""
-            UPDATE tasks 
-            SET completed = 0, progress = 0, completed_at = NULL 
-            WHERE folder_id = ?
-        """, (folder_id,))
-        cursor.execute("""
-            UPDATE folders 
-            SET last_reset_at = CURRENT_TIMESTAMP 
-            WHERE id = ?
-        """, (folder_id,))
-        conn.commit()
-        conn.close()
+        try:
+            cursor = conn.cursor()
+            cursor.execute("""
+                UPDATE tasks 
+                SET completed = 0, progress = 0, completed_at = NULL 
+                WHERE folder_id = ?
+            """, (folder_id,))
+            cursor.execute("""
+                UPDATE folders 
+                SET last_reset_at = CURRENT_TIMESTAMP 
+                WHERE id = ?
+            """, (folder_id,))
+            self._bump_revision(cursor)
+            conn.commit()
+        finally:
+            conn.close()
         if salon_id:
             self.bump_salon_version(salon_id)
         return True
@@ -883,7 +1007,7 @@ class TodoService:
             cursor.execute("SELECT id FROM folders ORDER BY id ASC LIMIT 1")
             first_f = cursor.fetchone()
             folder_id = first_f["id"] if first_f else None
-        priority = str(data.get("priority", "normal"))[:20]
+        priority = _safe_priority(data.get("priority", "normal"))
         due_date = data.get("due_date", None)
         if due_date:
             due_date = str(due_date)[:30]
@@ -898,8 +1022,9 @@ class TodoService:
                VALUES (?, ?, ?, ?, ?, ?, ?)""",
             (folder_id, title, completed, has_progress, progress, priority, due_date)
         )
-        conn.commit()
         new_id = cursor.lastrowid
+        self._bump_revision(cursor)
+        conn.commit()
         cursor.execute("SELECT * FROM tasks WHERE id = ?", (new_id,))
         created = dict(cursor.fetchone())
         
@@ -974,7 +1099,7 @@ class TodoService:
             values.append(fid)
         if "priority" in data:
             fields.append("priority = ?")
-            values.append(str(data["priority"])[:20])
+            values.append(_safe_priority(data["priority"]))
         if "due_date" in data:
             fields.append("due_date = ?")
             values.append(str(data["due_date"])[:30] if data["due_date"] else None)
@@ -982,6 +1107,7 @@ class TodoService:
         if fields:
             values.append(task_id)
             cursor.execute(f"UPDATE tasks SET {', '.join(fields)} WHERE id = ?", values)
+            self._bump_revision(cursor)
             conn.commit()
 
         cursor.execute("SELECT * FROM tasks WHERE id = ?", (task_id,))
@@ -1026,6 +1152,7 @@ class TodoService:
                 folder_name = f_row["name"]
 
         cursor.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+        self._bump_revision(cursor)
         conn.commit()
         conn.close()
 
@@ -1046,6 +1173,7 @@ class TodoService:
             cursor.execute("DELETE FROM tasks WHERE completed = 1 AND folder_id = ?", (folder_id,))
         else:
             cursor.execute("DELETE FROM tasks WHERE completed = 1")
+        self._bump_revision(cursor)
         conn.commit()
         conn.close()
         salon_id = self._get_salon_id_for_folder(folder_id) if folder_id else None
@@ -1058,10 +1186,15 @@ class TodoService:
         conn = self._conn()
         cursor = conn.cursor()
         for k, v in payload.items():
-            # Ne pas écraser une valeur sensible existante avec une valeur masquée
-            if k in SENSITIVE_SETTINGS_KEYS and str(v).startswith("••••"):
+            key = str(k)
+            if key in INTERNAL_SETTINGS_KEYS:
                 continue
-            cursor.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (str(k), str(v)))
+            # Ne pas écraser une valeur sensible existante avec une valeur masquée
+            if key in SENSITIVE_SETTINGS_KEYS and str(v).startswith("••••"):
+                continue
+            val = _safe_main_background(v) if key == "main_background" else str(v)
+            cursor.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, val))
+        self._bump_revision(cursor)
         conn.commit()
         conn.close()
         return self.get_all_data()["settings"]
@@ -1155,26 +1288,34 @@ class TodoService:
         return {"success": True, "info": self.get_storage_info()}
 
     def check_updates(self):
-        """Vérifie rapidement si la base de données a été modifiée par un autre PC."""
+        """Vérifie rapidement si la base de données a été modifiée (révision interne + WAL mtime + compteurs)."""
         active_path = self.get_active_db_path()
-        last_modified = os.path.getmtime(active_path) if os.path.exists(active_path) else 0
+        last_modified = self._effective_mtime(active_path)
         task_count = 0
         folder_count = 0
+        revision = 0
         try:
             conn = self._conn()
-            cursor = conn.cursor()
-            cursor.execute("SELECT COUNT(*) FROM tasks")
-            task_count = cursor.fetchone()[0]
-            cursor.execute("SELECT COUNT(*) FROM folders")
-            folder_count = cursor.fetchone()[0]
-            conn.close()
+            try:
+                cursor = conn.cursor()
+                cursor.execute("SELECT COUNT(*) FROM tasks")
+                task_count = cursor.fetchone()[0]
+                cursor.execute("SELECT COUNT(*) FROM folders")
+                folder_count = cursor.fetchone()[0]
+                cursor.execute("SELECT value FROM settings WHERE key = '_db_revision'")
+                rev_row = cursor.fetchone()
+                if rev_row and rev_row["value"]:
+                    revision = _safe_int(rev_row["value"], default=0)
+            finally:
+                conn.close()
         except Exception:
             logger.debug("Erreur lors de check_updates", exc_info=True)
 
         return {
             "last_modified": last_modified,
             "task_count": task_count,
-            "folder_count": folder_count
+            "folder_count": folder_count,
+            "revision": revision
         }
 
     def export_backup(self):
@@ -1182,98 +1323,117 @@ class TodoService:
         data = self.get_all_data()
         return {
             "app": "ToDoList",
-            "version": "1.0.0",
+            "version": "1.1.0",
             "exported_at": datetime.now().isoformat(),
             "data": data
         }
 
     def import_backup(self, payload, mode="merge"):
-        """Importe des données depuis un JSON avec option de fusion ou remplacement."""
+        """Importe des données depuis un JSON avec option de fusion ou remplacement (préserve la hiérarchie)."""
         backup_data = payload.get("data", payload)
         folders = backup_data.get("folders", [])
         tasks = backup_data.get("tasks", [])
         settings = backup_data.get("settings", {})
 
         conn = self._conn()
-        cursor = conn.cursor()
+        try:
+            cursor = conn.cursor()
 
-        if mode == "replace":
-            cursor.execute("DELETE FROM tasks")
-            cursor.execute("DELETE FROM folders")
+            if mode == "replace":
+                cursor.execute("DELETE FROM tasks")
+                cursor.execute("DELETE FROM folders")
 
-        # Map d'anciens folder_id vers nouveaux IDs si fusion
-        folder_id_map = {}
-        for f in folders:
-            name = (f.get("name") or "Dossier importé").strip()[:100]
-            icon = str(f.get("icon") or "folder")[:50]
-            color = _safe_color(f.get("color"), default="#4f46e5")
-            auto_reset_weekly = 1 if f.get("auto_reset_weekly") else 0
-            bg_type = _safe_bg_type(f.get("bg_type"), default="default")
-            bg_color1 = _safe_bg_value(f.get("bg_color1"), bg_type)
-            bg_color2 = _safe_color(f.get("bg_color2"), default="") if f.get("bg_color2") else ""
-            bg_angle = _safe_int(f.get("bg_angle", 135), default=135, min_val=0, max_val=360)
+            # Passe 1 : créer ou associer les dossiers
+            folder_id_map = {}
+            pending_parents = []
+            for f in folders:
+                name = (f.get("name") or "Dossier importé").strip()[:100]
+                icon = str(f.get("icon") or "folder")[:50]
+                color = _safe_color(f.get("color"), default="#4f46e5")
+                auto_reset_weekly = 1 if f.get("auto_reset_weekly") else 0
+                bg_type = _safe_bg_type(f.get("bg_type"), default="default")
+                bg_color1 = _safe_bg_value(f.get("bg_color1"), bg_type)
+                bg_color2 = _safe_color(f.get("bg_color2"), default="") if f.get("bg_color2") else ""
+                bg_angle = _safe_int(f.get("bg_angle", 135), default=135, min_val=0, max_val=360)
+                old_id = f.get("id")
+                old_parent_id = f.get("parent_id")
 
-            # En mode fusion, si un dossier de même nom existe, le réutiliser
-            existing_id = None
-            if mode == "merge":
-                cursor.execute("SELECT id FROM folders WHERE name = ?", (name,))
-                row = cursor.fetchone()
-                if row:
-                    existing_id = row["id"]
+                existing_id = None
+                if mode == "merge":
+                    cursor.execute("SELECT id FROM folders WHERE name = ?", (name,))
+                    row = cursor.fetchone()
+                    if row:
+                        existing_id = row["id"]
 
-            if existing_id is not None:
-                folder_id_map[f.get("id")] = existing_id
-            else:
-                cursor.execute(
-                    """INSERT INTO folders (name, icon, color, auto_reset_weekly, bg_type, bg_color1, bg_color2, bg_angle) 
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-                    (name, icon, color, auto_reset_weekly, bg_type, bg_color1, bg_color2, bg_angle)
-                )
-                new_fid = cursor.lastrowid
-                folder_id_map[f.get("id")] = new_fid
+                if existing_id is not None:
+                    folder_id_map[old_id] = existing_id
+                else:
+                    cursor.execute(
+                        """INSERT INTO folders (name, icon, color, auto_reset_weekly, bg_type, bg_color1, bg_color2, bg_angle) 
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (name, icon, color, auto_reset_weekly, bg_type, bg_color1, bg_color2, bg_angle)
+                    )
+                    new_fid = cursor.lastrowid
+                    folder_id_map[old_id] = new_fid
+                    if old_parent_id is not None:
+                        pending_parents.append((new_fid, old_parent_id))
 
-        # Obtenir un premier dossier valide par défaut pour les tâches orphelines
-        cursor.execute("SELECT id FROM folders ORDER BY id ASC LIMIT 1")
-        first_row = cursor.fetchone()
-        default_folder_id = first_row["id"] if first_row else None
+            # Passe 2 : restaurer les relations parent_id sans cycle
+            for new_fid, old_parent_id in pending_parents:
+                mapped_parent = folder_id_map.get(old_parent_id)
+                if mapped_parent and mapped_parent != new_fid:
+                    try:
+                        valid_pid = self._validate_parent_id(cursor, mapped_parent, exclude_folder_id=new_fid)
+                        cursor.execute("UPDATE folders SET parent_id = ? WHERE id = ?", (valid_pid, new_fid))
+                    except ValueError:
+                        pass
 
-        for t in tasks:
-            title = str(t.get("title") or "").strip()[:500]
-            if not title:
-                continue
+            # Obtenir un premier dossier valide par défaut pour les tâches orphelines
+            cursor.execute("SELECT id FROM folders ORDER BY id ASC LIMIT 1")
+            first_row = cursor.fetchone()
+            default_folder_id = first_row["id"] if first_row else None
 
-            old_fid = t.get("folder_id")
-            new_fid = folder_id_map.get(old_fid, default_folder_id)
-            completed = 1 if t.get("completed") else 0
-            has_progress = 1 if t.get("has_progress") else 0
-            progress = _safe_int(t.get("progress", 0), default=0, min_val=0, max_val=100)
-            priority = str(t.get("priority", "normal"))[:20]
-            due_date = str(t.get("due_date"))[:30] if t.get("due_date") else None
-
-            # Si merge, vérifier si tâche identique existe déjà
-            if mode == "merge":
-                cursor.execute(
-                    "SELECT id FROM tasks WHERE title = ? AND folder_id = ?",
-                    (title, new_fid)
-                )
-                if cursor.fetchone():
+            for t in tasks:
+                title = str(t.get("title") or "").strip()[:500]
+                if not title:
                     continue
 
-            cursor.execute(
-                """INSERT INTO tasks (folder_id, title, completed, has_progress, progress, priority, due_date) 
-                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                (new_fid, title, completed, has_progress, progress, priority, due_date)
-            )
+                old_fid = t.get("folder_id")
+                new_fid = folder_id_map.get(old_fid, default_folder_id)
+                completed = 1 if t.get("completed") else 0
+                has_progress = 1 if t.get("has_progress") else 0
+                progress = _safe_int(t.get("progress", 0), default=0, min_val=0, max_val=100)
+                priority = _safe_priority(t.get("priority", "normal"))
+                due_date = str(t.get("due_date"))[:30] if t.get("due_date") else None
 
-        # Réglages
-        if isinstance(settings, dict):
-            for k, v in settings.items():
-                # Ne jamais écraser un secret en base par une valeur masquée (••••)
-                if k in SENSITIVE_SETTINGS_KEYS and str(v).startswith("••••"):
-                    logger.warning("import_backup: valeur masquée ignorée pour la clé sensible '%s'", k)
-                    continue
-                cursor.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (str(k), str(v)))
+                if mode == "merge":
+                    cursor.execute(
+                        "SELECT id FROM tasks WHERE title = ? AND folder_id = ?",
+                        (title, new_fid)
+                    )
+                    if cursor.fetchone():
+                        continue
 
-        conn.commit()
-        conn.close()
+                cursor.execute(
+                    """INSERT INTO tasks (folder_id, title, completed, has_progress, progress, priority, due_date) 
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (new_fid, title, completed, has_progress, progress, priority, due_date)
+                )
+
+            # Réglages
+            if isinstance(settings, dict):
+                for k, v in settings.items():
+                    key = str(k)
+                    if key in INTERNAL_SETTINGS_KEYS:
+                        continue
+                    if key in SENSITIVE_SETTINGS_KEYS and str(v).startswith("••••"):
+                        logger.warning("import_backup: valeur masquée ignorée pour la clé sensible '%s'", key)
+                        continue
+                    val = _safe_main_background(v) if key == "main_background" else str(v)
+                    cursor.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, val))
+
+            self._bump_revision(cursor)
+            conn.commit()
+        finally:
+            conn.close()
         return self.get_all_data()

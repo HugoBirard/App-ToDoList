@@ -2,11 +2,90 @@
  * Composant de gestion et rendu des tâches.
  */
 
-import { state, getCurrentViewTasks, escapeHtml } from '../state.js';
+import { state, getCurrentViewTasks, escapeHtml, safeHexColor } from '../state.js';
 import { api } from '../api.js';
-import { renderCounters, updateProgress, renderFolders } from './folders.js';
+import { renderCounters, updateProgress, renderFolders, renderFolderList, renderSubfolderStrip, selectFolderView } from './folders.js';
 import { renderIcon } from '../icons.js';
-import { showConfirmDialog, showNotificationDialog } from './modals.js';
+import { showConfirmDialog, showNotificationDialog, openEditTaskModal, showToast } from './modals.js';
+
+const PRIORITY_RANK = { urgent: 0, high: 1, normal: 2, low: 3 };
+
+function parseLocalDate(dateStr) {
+  if (!dateStr) return null;
+  const parts = String(dateStr).slice(0, 10).split('-').map(Number);
+  if (parts.length !== 3 || parts.some(isNaN)) return null;
+  return new Date(parts[0], parts[1] - 1, parts[2]);
+}
+
+function formatDueDateBadge(dueDateStr, isCompleted) {
+  const due = parseLocalDate(dueDateStr);
+  if (!due) return '';
+
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffDays = Math.round((due - today) / (1000 * 60 * 60 * 24));
+
+  let cls = 'task-meta-item';
+  let label = due.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+
+  if (!isCompleted) {
+    if (diffDays < 0) {
+      cls += ' due-overdue';
+      label = `En retard · ${label}`;
+    } else if (diffDays === 0) {
+      cls += ' due-today';
+      label = "Aujourd'hui";
+    } else if (diffDays === 1) {
+      cls += ' due-soon';
+      label = 'Demain';
+    }
+  }
+
+  return `<span class="${cls}" title="Échéance : ${escapeHtml(dueDateStr)}">${renderIcon('calendar')} ${label}</span>`;
+}
+
+function sortTasksList(tasks) {
+  const list = [...tasks];
+  const sortBy = state.sortBy || 'default';
+
+  if (sortBy === 'priority') {
+    list.sort((a, b) => {
+      if (Boolean(a.completed) !== Boolean(b.completed)) return a.completed ? 1 : -1;
+      const ra = PRIORITY_RANK[a.priority] ?? 2;
+      const rb = PRIORITY_RANK[b.priority] ?? 2;
+      if (ra !== rb) return ra - rb;
+      return b.id - a.id;
+    });
+  } else if (sortBy === 'due_date') {
+    list.sort((a, b) => {
+      if (Boolean(a.completed) !== Boolean(b.completed)) return a.completed ? 1 : -1;
+      if (a.due_date && b.due_date) return a.due_date.localeCompare(b.due_date);
+      if (a.due_date) return -1;
+      if (b.due_date) return 1;
+      return b.id - a.id;
+    });
+  } else if (sortBy === 'progress') {
+    list.sort((a, b) => {
+      if (Boolean(a.completed) !== Boolean(b.completed)) return a.completed ? 1 : -1;
+      const pa = a.has_progress ? (a.progress || 0) : (a.completed ? 100 : 0);
+      const pb = b.has_progress ? (b.progress || 0) : (b.completed ? 100 : 0);
+      if (pb !== pa) return pb - pa;
+      return b.id - a.id;
+    });
+  } else if (sortBy === 'title') {
+    list.sort((a, b) => {
+      if (Boolean(a.completed) !== Boolean(b.completed)) return a.completed ? 1 : -1;
+      return (a.title || '').localeCompare(b.title || '', 'fr', { sensitivity: 'base' });
+    });
+  } else {
+    list.sort((a, b) => {
+      if (Boolean(a.completed) !== Boolean(b.completed)) return a.completed ? 1 : -1;
+      return b.id - a.id;
+    });
+  }
+
+  return list;
+}
 
 export function renderTasks() {
   const list = document.getElementById('task-list');
@@ -26,8 +105,10 @@ export function renderTasks() {
 
   if (state.searchQuery.trim()) {
     const q = state.searchQuery.toLowerCase();
-    tasks = tasks.filter(t => t.title.toLowerCase().includes(q));
+    tasks = tasks.filter(t => (t.title || '').toLowerCase().includes(q));
   }
+
+  tasks = sortTasksList(tasks);
 
   list.innerHTML = '';
 
@@ -51,36 +132,37 @@ export function renderTasks() {
   tasks.forEach(task => {
     const folder = state.folders.find(f => f.id === task.folder_id);
     const item = document.createElement('li');
-    item.className = `task-item ${task.completed ? 'completed' : ''}`;
+    const prioClass = !task.completed && (task.priority === 'urgent' || task.priority === 'high')
+      ? ` prio-${task.priority}`
+      : '';
+    item.className = `task-item ${task.completed ? 'completed' : ''}${prioClass}`;
     item.id = `task-${task.id}`;
 
-    // Date
-    let dueDateHtml = '';
-    if (task.due_date) {
-      const date = new Date(task.due_date);
-      dueDateHtml = `<span class="task-meta-item">${renderIcon('calendar')} ${date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}</span>`;
-    }
+    const dueDateHtml = formatDueDateBadge(task.due_date, Boolean(task.completed));
 
-    // Badge Dossier
     let folderBadgeHtml = '';
-    const safeFolderColor = folder && /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(folder.color) ? folder.color : '#6366f1';
-    if (folder && typeof state.currentView !== 'number') {
+    const safeFolderColor = safeHexColor(folder?.color, '#6366f1');
+    const showFolderBadge = folder && (
+      typeof state.currentView !== 'number' ||
+      (state.includeSubfolderTasks && folder.id !== state.currentView)
+    );
+    if (showFolderBadge) {
       folderBadgeHtml = `
-        <span class="folder-badge">
+        <button type="button" class="folder-badge folder-badge-link" title="Ouvrir le dossier ${escapeHtml(folder.name)}">
           ${renderIcon(folder.icon)} ${escapeHtml(folder.name)}
-        </span>
+        </button>
       `;
     }
 
-    // Badge Priorité
     let priorityBadge = '';
-    if (task.priority === 'high') {
-      priorityBadge = `<span class="priority-badge priority-high">${renderIcon('zap')} Urgente</span>`;
+    if (task.priority === 'urgent') {
+      priorityBadge = `<span class="priority-badge priority-urgent">${renderIcon('alert-triangle')} Critique</span>`;
+    } else if (task.priority === 'high') {
+      priorityBadge = `<span class="priority-badge priority-high">${renderIcon('zap')} Haute</span>`;
     } else if (task.priority === 'low') {
       priorityBadge = `<span class="priority-badge priority-low">Basse</span>`;
     }
 
-    // Barre de progression
     let progressWidgetHtml = '';
     if (task.has_progress) {
       const currentProg = task.completed ? 100 : (task.progress || 0);
@@ -93,6 +175,7 @@ export function renderTasks() {
             max="100" 
             step="5"
             value="${currentProg}"
+            style="--prog: ${currentProg}%;"
             id="prog-slider-${task.id}"
             title="Ajustez la progression (100% = fait)"
           >
@@ -106,8 +189,8 @@ export function renderTasks() {
     }
 
     const toggleTypeIcon = task.has_progress ? renderIcon('check-square') : renderIcon('bar-chart');
-    const toggleTypeTitle = task.has_progress 
-      ? 'Passer en case à cocher simple' 
+    const toggleTypeTitle = task.has_progress
+      ? 'Passer en case à cocher simple'
       : 'Ajouter une barre de progression';
 
     item.innerHTML = `
@@ -122,7 +205,7 @@ export function renderTasks() {
       </div>
 
       <div class="task-content">
-        <span class="task-title" id="title-${task.id}">${escapeHtml(task.title)}</span>
+        <span class="task-title" id="title-${task.id}" title="Double-cliquez pour renommer rapidement">${escapeHtml(task.title)}</span>
         ${progressWidgetHtml}
         <div class="task-meta">
           ${folderBadgeHtml}
@@ -133,21 +216,26 @@ export function renderTasks() {
 
       <div class="task-actions">
         <button class="icon-btn btn-toggle-type" title="${toggleTypeTitle}">${toggleTypeIcon}</button>
-        <button class="icon-btn btn-edit-title" title="Modifier le titre">${renderIcon('edit')}</button>
+        <button class="icon-btn btn-edit-title" title="Modifier la tâche (titre, dossier, priorité, date)">${renderIcon('edit')}</button>
         <button class="icon-btn btn-delete-task" title="Supprimer la tâche">${renderIcon('trash')}</button>
       </div>
     `;
 
     const fBadge = item.querySelector('.folder-badge');
-    if (fBadge) fBadge.style.borderLeft = `3px solid ${safeFolderColor}`;
+    if (fBadge && folder) {
+      fBadge.style.borderLeft = `3px solid ${safeFolderColor}`;
+      fBadge.onclick = (e) => {
+        e.stopPropagation();
+        selectFolderView(folder.id);
+      };
+    }
 
-    // Attacher événements de manière propre
     const chk = item.querySelector('.task-checkbox');
     chk.onchange = () => toggleTaskStatus(task.id, chk.checked);
 
     const titleEl = item.querySelector('.task-title');
     titleEl.ondblclick = () => editTaskTitle(task.id);
-    item.querySelector('.btn-edit-title').onclick = () => editTaskTitle(task.id);
+    item.querySelector('.btn-edit-title').onclick = () => openEditTaskModal(task.id);
     item.querySelector('.btn-delete-task').onclick = () => deleteTask(task.id);
     item.querySelector('.btn-toggle-type').onclick = () => toggleTaskProgressType(task.id);
 
@@ -164,33 +252,54 @@ export function renderTasks() {
   });
 }
 
+function refreshSidebarAndStats() {
+  renderFolderList();
+  renderSubfolderStrip();
+  renderCounters();
+  updateProgress();
+}
+
 export async function toggleTaskStatus(taskId, isCompleted) {
   const task = state.tasks.find(t => t.id === taskId);
   if (!task) return;
+
+  const prevCompleted = task.completed;
+  const prevProgress = task.progress;
 
   task.completed = isCompleted ? 1 : 0;
   if (task.has_progress) {
     task.progress = isCompleted ? 100 : 0;
     const slider = document.getElementById(`prog-slider-${taskId}`);
     const valText = document.getElementById(`prog-val-${taskId}`);
-    if (slider) slider.value = task.progress;
+    if (slider) {
+      slider.value = task.progress;
+      slider.style.setProperty('--prog', `${task.progress}%`);
+    }
     if (valText) valText.textContent = `${task.progress}%`;
   }
 
   const taskEl = document.getElementById(`task-${taskId}`);
-  if (taskEl) {
-    taskEl.classList.toggle('completed', isCompleted);
-  }
-  renderCounters();
-  updateProgress();
+  if (taskEl) taskEl.classList.toggle('completed', isCompleted);
+  refreshSidebarAndStats();
 
-  await api(`/api/tasks/${taskId}`, 'PUT', { completed: isCompleted });
+  const updated = await api(`/api/tasks/${taskId}`, 'PUT', { completed: isCompleted });
+  if (!updated) {
+    task.completed = prevCompleted;
+    task.progress = prevProgress;
+    refreshSidebarAndStats();
+    renderTasks();
+    showToast("Erreur réseau : statut de la tâche non enregistré.", "error");
+    return;
+  }
+  Object.assign(task, updated);
   renderTasks();
 }
 
 export function handleSliderLiveInput(taskId, value) {
   const num = parseInt(value, 10);
+  const slider = document.getElementById(`prog-slider-${taskId}`);
   const valText = document.getElementById(`prog-val-${taskId}`);
+  if (slider) slider.style.setProperty('--prog', `${num}%`);
   if (valText) valText.textContent = `${num}%`;
 
   const taskEl = document.getElementById(`task-${taskId}`);
@@ -206,14 +315,24 @@ export async function handleTaskProgressChange(taskId, value) {
   const task = state.tasks.find(t => t.id === taskId);
   if (!task) return;
 
+  const prevProgress = task.progress;
+  const prevCompleted = task.completed;
+
   const isCompleted = num >= 100;
   task.progress = num;
   task.completed = isCompleted ? 1 : 0;
+  refreshSidebarAndStats();
 
-  renderCounters();
-  updateProgress();
-
-  await api(`/api/tasks/${taskId}`, 'PUT', { progress: num });
+  const updated = await api(`/api/tasks/${taskId}`, 'PUT', { progress: num });
+  if (!updated) {
+    task.progress = prevProgress;
+    task.completed = prevCompleted;
+    refreshSidebarAndStats();
+    renderTasks();
+    showToast("Erreur réseau : progression non enregistrée.", "error");
+    return;
+  }
+  Object.assign(task, updated);
   renderTasks();
 }
 
@@ -229,6 +348,9 @@ export async function toggleTaskProgressType(taskId) {
   const task = state.tasks.find(t => t.id === taskId);
   if (!task) return;
 
+  const prevHasProgress = task.has_progress;
+  const prevProgress = task.progress;
+
   const newHasProgress = task.has_progress ? 0 : 1;
   task.has_progress = newHasProgress;
   if (newHasProgress && task.progress === undefined) {
@@ -236,7 +358,13 @@ export async function toggleTaskProgressType(taskId) {
   }
 
   renderTasks();
-  await api(`/api/tasks/${taskId}`, 'PUT', { has_progress: newHasProgress });
+  const updated = await api(`/api/tasks/${taskId}`, 'PUT', { has_progress: newHasProgress });
+  if (!updated) {
+    task.has_progress = prevHasProgress;
+    task.progress = prevProgress;
+    renderTasks();
+    showToast("Erreur réseau : mode de suivi non modifié.", "error");
+  }
 }
 
 export async function handleAddTask(e) {
@@ -250,11 +378,10 @@ export async function handleAddTask(e) {
   const title = input.value.trim();
   if (!title) return;
 
-  const visibleFolders = state.folders;
   let folderId = parseInt(folderSelect ? folderSelect.value : '', 10);
 
   // Si aucun dossier n'existe, créer automatiquement un dossier "Général"
-  if (visibleFolders.length === 0) {
+  if (state.folders.length === 0) {
     try {
       const defaultFolder = await api('/api/folders', 'POST', {
         name: "Général",
@@ -263,9 +390,8 @@ export async function handleAddTask(e) {
       });
       if (defaultFolder) {
         state.folders.push(defaultFolder);
-        visibleFolders.push(defaultFolder);
         folderId = defaultFolder.id;
-        if (folderSelect) folderSelect.value = folderId;
+        if (folderSelect) folderSelect.value = String(folderId);
         renderFolders();
       }
     } catch (err) {
@@ -273,15 +399,15 @@ export async function handleAddTask(e) {
     }
   }
 
-  const exists = visibleFolders.some(f => Number(f.id) === Number(folderId));
-  if (!exists && visibleFolders.length > 0) {
+  const exists = state.folders.some(f => Number(f.id) === Number(folderId));
+  if (!exists && state.folders.length > 0) {
     const currentNum = Number(state.currentView);
-    if (!isNaN(currentNum) && visibleFolders.some(f => Number(f.id) === currentNum)) {
+    if (!isNaN(currentNum) && state.folders.some(f => Number(f.id) === currentNum)) {
       folderId = currentNum;
     } else {
-      folderId = visibleFolders[0].id;
+      folderId = state.folders[0].id;
     }
-    if (folderSelect) folderSelect.value = folderId;
+    if (folderSelect) folderSelect.value = String(folderId);
   }
 
   if (isNaN(folderId) || !folderId) {
@@ -297,32 +423,24 @@ export async function handleAddTask(e) {
   const dueDate = (dueDateInput && dueDateInput.value) ? dueDateInput.value : null;
   const hasProgress = (typeSelect && typeSelect.value === 'progress') ? 1 : 0;
 
-  try {
-    const newTask = await api('/api/tasks', 'POST', {
-      title,
-      folder_id: folderId,
-      priority,
-      due_date: dueDate,
-      has_progress: hasProgress,
-      progress: 0
-    });
+  const newTask = await api('/api/tasks', 'POST', {
+    title,
+    folder_id: folderId,
+    priority,
+    due_date: dueDate,
+    has_progress: hasProgress,
+    progress: 0
+  });
 
-    if (newTask) {
-      state.tasks.unshift(newTask);
-      input.value = '';
-      if (dueDateInput) dueDateInput.value = '';
-      renderCounters();
-      updateProgress();
-      renderTasks();
-      input.focus();
-    }
-  } catch (err) {
-    console.error("Erreur lors de la création de la tâche", err);
-    showNotificationDialog({
-      title: "Erreur",
-      message: "Impossible d'ajouter la tâche : " + err.message,
-      icon: "alert"
-    });
+  if (newTask) {
+    state.tasks.unshift(newTask);
+    input.value = '';
+    if (dueDateInput) dueDateInput.value = '';
+    refreshSidebarAndStats();
+    renderTasks();
+    input.focus();
+  } else {
+    showToast("Erreur : impossible d'ajouter la tâche.", "error");
   }
 }
 
@@ -331,7 +449,7 @@ export async function editTaskTitle(taskId) {
   if (!task) return;
 
   const titleEl = document.getElementById(`title-${taskId}`);
-  if (!titleEl) return;
+  if (!titleEl || titleEl.querySelector('.edit-task-input')) return;
 
   const currentText = task.title;
   const input = document.createElement('input');
@@ -340,12 +458,28 @@ export async function editTaskTitle(taskId) {
   input.className = 'edit-task-input';
   input.style.cssText = 'width: 100%; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--accent); background: var(--bg-primary); color: var(--text-primary); font-size: 1rem;';
 
+  let cancelled = false;
+  let finished = false;
+
   const finishEdit = async () => {
+    if (finished) return;
+    finished = true;
+
+    if (cancelled) {
+      titleEl.textContent = currentText;
+      return;
+    }
+
     const newTitle = input.value.trim();
     if (newTitle && newTitle !== currentText) {
       task.title = newTitle;
       titleEl.textContent = newTitle;
-      await api(`/api/tasks/${taskId}`, 'PUT', { title: newTitle });
+      const updated = await api(`/api/tasks/${taskId}`, 'PUT', { title: newTitle });
+      if (!updated) {
+        task.title = currentText;
+        titleEl.textContent = currentText;
+        showToast("Erreur : impossible de renommer la tâche.", "error");
+      }
     } else {
       titleEl.textContent = currentText;
     }
@@ -353,8 +487,15 @@ export async function editTaskTitle(taskId) {
 
   input.onblur = finishEdit;
   input.onkeydown = (e) => {
-    if (e.key === 'Enter') input.blur();
-    else if (e.key === 'Escape') titleEl.textContent = currentText;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      input.blur();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      cancelled = true;
+      finishEdit();
+    }
   };
 
   titleEl.innerHTML = '';
@@ -374,29 +515,41 @@ export async function deleteTask(taskId) {
   });
   if (!confirmed) return;
 
+  const prevTasks = [...state.tasks];
   state.tasks = state.tasks.filter(t => t.id !== taskId);
-  renderCounters();
-  updateProgress();
+  refreshSidebarAndStats();
   renderTasks();
-  await api(`/api/tasks/${taskId}`, 'DELETE');
+
+  const res = await api(`/api/tasks/${taskId}`, 'DELETE');
+  if (!res) {
+    state.tasks = prevTasks;
+    refreshSidebarAndStats();
+    renderTasks();
+    showToast("Erreur lors de la suppression de la tâche.", "error");
+  }
 }
 
 export async function clearCompleted() {
-  const completedCount = state.tasks.filter(t => t.completed).length;
-  if (completedCount === 0) {
+  const currentViewNum = Number(state.currentView);
+  const inFolder = typeof state.currentView === 'number' && !isNaN(currentViewNum) && currentViewNum > 0;
+  const targetCompleted = inFolder
+    ? state.tasks.filter(t => t.completed && t.folder_id === currentViewNum)
+    : state.tasks.filter(t => t.completed);
+
+  if (targetCompleted.length === 0) {
     await showNotificationDialog({
       title: "Nettoyage des tâches",
-      message: "Aucune tâche terminée à nettoyer !",
+      message: inFolder
+        ? "Aucune tâche terminée à nettoyer dans ce dossier !"
+        : "Aucune tâche terminée à nettoyer !",
       icon: "info"
     });
     return;
   }
 
-  const currentViewNum = Number(state.currentView);
-  const inFolder = !isNaN(currentViewNum) && currentViewNum > 0;
-  const msg = inFolder 
-    ? "Supprimer définitivement toutes les tâches terminées de ce dossier ?"
-    : "Supprimer définitivement TOUTES les tâches terminées de tous les dossiers ?";
+  const msg = inFolder
+    ? `Supprimer définitivement les ${targetCompleted.length} tâche(s) terminée(s) de ce dossier ?`
+    : `Supprimer définitivement les ${targetCompleted.length} tâche(s) terminée(s) de tous les dossiers ?`;
 
   const confirmed = await showConfirmDialog({
     title: "Nettoyer les tâches terminées",
@@ -409,6 +562,7 @@ export async function clearCompleted() {
 
   if (!confirmed) return;
 
+  const prevTasks = [...state.tasks];
   const folderId = inFolder ? currentViewNum : null;
   if (inFolder) {
     state.tasks = state.tasks.filter(t => !(t.completed && t.folder_id === folderId));
@@ -416,8 +570,16 @@ export async function clearCompleted() {
     state.tasks = state.tasks.filter(t => !t.completed);
   }
 
-  renderCounters();
-  updateProgress();
+  refreshSidebarAndStats();
   renderTasks();
-  await api('/api/tasks/clear-completed', 'POST', { folder_id: folderId });
+
+  const res = await api('/api/tasks/clear-completed', 'POST', { folder_id: folderId });
+  if (!res) {
+    state.tasks = prevTasks;
+    refreshSidebarAndStats();
+    renderTasks();
+    showToast("Erreur lors du nettoyage des tâches terminées.", "error");
+  } else {
+    showToast(`${targetCompleted.length} tâche(s) terminée(s) nettoyée(s).`, "info");
+  }
 }

@@ -4,9 +4,10 @@
 
 import { api } from '../api.js';
 import { state } from '../state.js';
-import { showConfirmDialog, showNotificationDialog } from './modals.js';
+import { showConfirmDialog, showChoiceDialog, showNotificationDialog } from './modals.js';
 
 let lastKnownMtime = 0;
+let lastKnownRevision = -1;
 let lastKnownTaskCount = -1;
 let lastKnownFolderCount = -1;
 let isSyncing = false;
@@ -286,15 +287,20 @@ export function initSyncUI(loadDataCallback) {
         const text = await file.text();
         const json = JSON.parse(text);
 
-        const shouldMerge = await showConfirmDialog({
+        const mode = await showChoiceDialog({
           title: "Méthode d'importation",
           message: "Voulez-vous FUSIONNER ces tâches avec vos listes actuelles (recommandé) ou REMPLACER complètement vos listes ?",
-          confirmText: "Fusionner",
-          cancelText: "Remplacer tout",
+          primaryText: "Fusionner",
+          primaryValue: "merge",
+          secondaryText: "Remplacer tout",
+          secondaryValue: "replace",
+          secondaryDanger: true,
+          cancelText: "Annuler",
           icon: "folder"
         });
 
-        const mode = shouldMerge ? 'merge' : 'replace';
+        if (!mode) return;
+
         const res = await api('/api/storage/import', 'POST', { data: json, mode });
         if (res && res.success) {
           if (loadDataCallback) await loadDataCallback();
@@ -323,8 +329,8 @@ export function initSyncUI(loadDataCallback) {
 export function initAutoSyncWatcher(loadDataCallback) {
   async function checkForUpdates() {
     if (isSyncing) return;
-    
-    // Ne pas rafraîchir si l'utilisateur est en train d'éditer une tâche au clavier
+
+    if (document.hidden) return;
     if (document.querySelector('.edit-task-input')) return;
 
     try {
@@ -333,19 +339,23 @@ export function initAutoSyncWatcher(loadDataCallback) {
       if (!status) return;
 
       const mtime = status.last_modified || 0;
+      const revision = status.revision ?? 0;
       const tasks = status.task_count ?? -1;
       const folders = status.folder_count ?? -1;
 
-      if (lastKnownMtime > 0) {
-        // Si la base a été modifiée par un autre PC
-        if (mtime > lastKnownMtime || tasks !== lastKnownTaskCount || folders !== lastKnownFolderCount) {
-          if (loadDataCallback) {
-            await loadDataCallback(true); // silent reload
-          }
+      if (lastKnownRevision >= 0) {
+        const changed =
+          revision !== lastKnownRevision ||
+          mtime > lastKnownMtime ||
+          tasks !== lastKnownTaskCount ||
+          folders !== lastKnownFolderCount;
+        if (changed && loadDataCallback) {
+          await loadDataCallback(true);
         }
       }
 
       lastKnownMtime = mtime;
+      lastKnownRevision = revision;
       lastKnownTaskCount = tasks;
       lastKnownFolderCount = folders;
     } catch {
@@ -355,9 +365,9 @@ export function initAutoSyncWatcher(loadDataCallback) {
     }
   }
 
-  // Vérifier toutes les 4 secondes
   setInterval(checkForUpdates, 4000);
-
-  // Vérifier immédiatement quand la fenêtre reprend le focus
   window.addEventListener('focus', checkForUpdates);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) checkForUpdates();
+  });
 }

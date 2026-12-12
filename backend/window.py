@@ -23,22 +23,34 @@ def log(message):
         pass
 
 
-def install_desktop_shortcuts():
-    """Installe le lanceur .desktop et les icônes dans le système."""
+def install_desktop_shortcuts(force=False):
+    """Installe le lanceur .desktop et les icônes dans le système (sans surcharger chaque démarrage)."""
+    local_apps = os.path.expanduser("~/.local/share/applications")
+    target = os.path.join(local_apps, "todolist.desktop")
+    expected_exec = f"Exec={os.path.join(BASE_DIR, 'start.sh')}"
+
+    if not force and os.path.exists(target):
+        try:
+            with open(target, "r", encoding="utf-8") as f:
+                if expected_exec in f.read():
+                    return
+        except Exception:
+            pass
+
     # 0. Installer les icônes dans le thème d'icônes XDG (~/.local/share/icons/hicolor)
     try:
         icon_svg = os.path.join(STATIC_DIR, "assets", "icon.svg")
-        for theme in ["hicolor", "NC"]:
-            for res in ["256x256", "128x128", "48x48"]:
-                dir_path = os.path.expanduser(f"~/.local/share/icons/{theme}/{res}/apps")
-                os.makedirs(dir_path, exist_ok=True)
-                if os.path.exists(ICON_PNG):
-                    shutil.copy2(ICON_PNG, os.path.join(dir_path, "todolist.png"))
-            scalable_dir = os.path.expanduser(f"~/.local/share/icons/{theme}/scalable/apps")
-            os.makedirs(scalable_dir, exist_ok=True)
-            if os.path.exists(icon_svg):
-                shutil.copy2(icon_svg, os.path.join(scalable_dir, "todolist.svg"))
-            subprocess.run(["gtk-update-icon-cache", "-f", os.path.expanduser(f"~/.local/share/icons/{theme}")], capture_output=True)
+        theme = "hicolor"
+        for res in ["256x256", "128x128", "48x48"]:
+            dir_path = os.path.expanduser(f"~/.local/share/icons/{theme}/{res}/apps")
+            os.makedirs(dir_path, exist_ok=True)
+            if os.path.exists(ICON_PNG):
+                shutil.copy2(ICON_PNG, os.path.join(dir_path, "todolist.png"))
+        scalable_dir = os.path.expanduser(f"~/.local/share/icons/{theme}/scalable/apps")
+        os.makedirs(scalable_dir, exist_ok=True)
+        if os.path.exists(icon_svg):
+            shutil.copy2(icon_svg, os.path.join(scalable_dir, "todolist.svg"))
+        subprocess.run(["gtk-update-icon-cache", "-f", os.path.expanduser(f"~/.local/share/icons/{theme}")], capture_output=True)
     except Exception as e:
         log(f"Erreur installation icônes système: {e}")
 

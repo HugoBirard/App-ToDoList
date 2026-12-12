@@ -7,7 +7,7 @@
   <meta name="application-name" content="ToDoList">
   <meta name="theme-color" content="#08090c">
   <link rel="icon" type="image/png" href="assets/icon.png">
-  <link rel="stylesheet" href="css/style.css?v=6">
+  <link rel="stylesheet" href="css/style.css?v=8">
 </head>
 <body>
   <!-- Calques d'arrière-plan en fondu croisé continu (zéro flash blanc) -->
@@ -50,6 +50,13 @@
           </span>
           <span class="nav-label">Terminées</span>
           <span class="nav-count" id="count-completed">0</span>
+        </button>
+        <button class="nav-item nav-item-orgchart" data-view="orgchart" title="Visualiser l'arborescence des dossiers en organigramme (Alt+O)">
+          <span class="nav-icon">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="17" width="6" height="5" rx="1"/><rect x="9" y="17" width="6" height="5" rx="1"/><rect x="16" y="17" width="6" height="5" rx="1"/><path d="M12 7v5"/><path d="M5 17v-3a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3"/><path d="M12 12v5"/></svg>
+          </span>
+          <span class="nav-label">Organigramme</span>
+          <span class="nav-count" id="count-orgchart">0</span>
         </button>
       </div>
 
@@ -112,6 +119,7 @@
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
           </button>
           <div>
+            <nav id="folder-breadcrumb" class="folder-breadcrumb hidden" aria-label="Chemin du dossier"></nav>
             <div class="title-with-badge">
               <h1 id="current-title">Toutes les tâches</h1>
               <span id="folder-weekly-badge" class="badge-weekly hidden" title="Ce dossier se réinitialise automatiquement chaque semaine">
@@ -145,12 +153,50 @@
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
             </span>
             <input type="text" id="search-input" placeholder="Rechercher une tâche..." autocomplete="off">
-            <button id="clear-search-btn" class="clear-search hidden">
+            <kbd class="search-kbd" id="search-kbd" title="Raccourci : / ou Ctrl+K">/</kbd>
+            <button id="clear-search-btn" class="clear-search hidden" title="Effacer la recherche">
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
           </div>
         </div>
       </header>
+
+      <!-- Vue Organigramme Interactif des Dossiers -->
+      <section id="orgchart-view" class="orgchart-section hidden">
+        <div class="orgchart-toolbar">
+          <div class="orgchart-toolbar-group">
+            <button type="button" id="orgchart-add-root-btn" class="btn btn-primary btn-sm">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
+              Nouveau dossier racine
+            </button>
+            <div class="orgchart-segmented" role="group" aria-label="Orientation">
+              <button type="button" id="orgchart-orient-vertical" class="org-seg-btn active" title="Organigramme vertical (haut vers bas)">Vertical</button>
+              <button type="button" id="orgchart-orient-horizontal" class="org-seg-btn" title="Arborescence horizontale (gauche vers droite)">Horizontal</button>
+            </div>
+          </div>
+          <div class="orgchart-toolbar-group">
+            <button type="button" id="orgchart-expand-all" class="btn btn-secondary btn-sm" title="Déplier toutes les branches">Tout déplier</button>
+            <button type="button" id="orgchart-collapse-all" class="btn btn-secondary btn-sm" title="Replier toutes les branches">Tout replier</button>
+            <div class="orgchart-zoom-group">
+              <button type="button" id="orgchart-zoom-out" class="icon-btn" title="Dézoomer">−</button>
+              <span id="orgchart-zoom-label" class="orgchart-zoom-label">100%</span>
+              <button type="button" id="orgchart-zoom-in" class="icon-btn" title="Zoomer">+</button>
+              <button type="button" id="orgchart-zoom-reset" class="btn btn-secondary btn-xs" title="Réinitialiser le zoom et centrer">Recentrer</button>
+            </div>
+          </div>
+        </div>
+        <div class="orgchart-hint-bar">
+          Astuce : cliquez sur un dossier pour l'ouvrir, utilisez <strong>+</strong> pour créer un sous-dossier, ou <strong>glissez-déposez</strong> une carte sur une autre pour réorganiser la hiérarchie. Maintenez le clic sur le fond pour déplacer la vue.
+        </div>
+        <div id="orgchart-viewport" class="orgchart-viewport">
+          <div id="orgchart-stage" class="orgchart-stage">
+            <div id="orgchart-tree" class="org-tree vertical"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Barre des sous-dossiers directs (affichée dans une vue dossier) -->
+      <section id="subfolder-strip" class="subfolder-strip hidden"></section>
 
       <!-- Barre de progression -->
       <div class="progress-container">
@@ -240,7 +286,11 @@
                   <span class="opt-check"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><polyline points="20 6 9 17 4 12"/></svg></span>
                 </div>
                 <div class="dropdown-option" data-value="high">
-                  <span class="opt-text">Haute (Urgente)</span>
+                  <span class="opt-text">Haute</span>
+                  <span class="opt-check"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><polyline points="20 6 9 17 4 12"/></svg></span>
+                </div>
+                <div class="dropdown-option" data-value="urgent">
+                  <span class="opt-text">Critique (Urgente)</span>
                   <span class="opt-check"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><polyline points="20 6 9 17 4 12"/></svg></span>
                 </div>
               </div>
@@ -255,7 +305,8 @@
               <input type="date" id="task-due-date" title="Date d'échéance">
             </div>
 
-            <button type="submit" class="btn btn-primary" id="add-task-submit">
+            <button type="submit" class="btn btn-primary btn-add-task" id="add-task-submit">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
               Ajouter
             </button>
           </div>
@@ -271,6 +322,41 @@
         </div>
 
         <div class="list-actions">
+          <div class="custom-dropdown sort-dropdown" id="task-sort-dropdown">
+            <button type="button" class="dropdown-trigger dropdown-trigger-sm" title="Trier les tâches">
+              <span class="dropdown-icon">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><polyline points="7 15 12 20 17 15"/><polyline points="7 9 12 4 17 9"/></svg>
+              </span>
+              <span class="dropdown-label">Récentes</span>
+              <span class="dropdown-arrow">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><polyline points="6 9 12 15 18 9"/></svg>
+              </span>
+            </button>
+            <div class="dropdown-menu dropdown-menu-right">
+              <div class="dropdown-option selected" data-value="default">
+                <span class="opt-text">Récentes</span>
+                <span class="opt-check"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><polyline points="20 6 9 17 4 12"/></svg></span>
+              </div>
+              <div class="dropdown-option" data-value="priority">
+                <span class="opt-text">Priorité</span>
+                <span class="opt-check"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><polyline points="20 6 9 17 4 12"/></svg></span>
+              </div>
+              <div class="dropdown-option" data-value="due_date">
+                <span class="opt-text">Échéance</span>
+                <span class="opt-check"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><polyline points="20 6 9 17 4 12"/></svg></span>
+              </div>
+              <div class="dropdown-option" data-value="progress">
+                <span class="opt-text">Progression</span>
+                <span class="opt-check"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><polyline points="20 6 9 17 4 12"/></svg></span>
+              </div>
+              <div class="dropdown-option" data-value="title">
+                <span class="opt-text">Alphabétique</span>
+                <span class="opt-check"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><polyline points="20 6 9 17 4 12"/></svg></span>
+              </div>
+            </div>
+            <input type="hidden" id="task-sort-select" value="default">
+          </div>
+
           <button id="clear-completed-btn" class="btn-text" title="Supprimer définitivement les tâches terminées">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
             Nettoyer les terminées
@@ -308,6 +394,13 @@
         <div class="form-group">
           <label for="folder-name-input">Nom du dossier</label>
           <input type="text" id="folder-name-input" placeholder="ex: Projets, Courses, Maison..." required autofocus>
+        </div>
+
+        <div class="form-group">
+          <label for="folder-parent-select">Dossier parent (optionnel)</label>
+          <select id="folder-parent-select" class="styled-select">
+            <option value="">Aucun (Dossier racine)</option>
+          </select>
         </div>
 
         <div class="form-group">
@@ -1531,6 +1624,58 @@
     </div>
   </div>
 
+  <!-- Modal Édition Complète de Tâche -->
+  <div class="modal-backdrop hidden" id="task-edit-modal">
+    <div class="modal task-edit-dialog">
+      <div class="modal-header">
+        <h3>Modifier la tâche</h3>
+        <button type="button" class="icon-btn close-modal-btn" title="Fermer">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <form id="task-edit-form">
+        <input type="hidden" id="edit-task-id">
+        <div class="form-group">
+          <label for="edit-task-title">Titre de la tâche</label>
+          <input type="text" id="edit-task-title" required maxlength="500">
+        </div>
+        <div class="form-group">
+          <label for="edit-task-folder">Dossier</label>
+          <select id="edit-task-folder" class="styled-select"></select>
+        </div>
+        <div class="task-edit-row">
+          <div class="form-group">
+            <label for="edit-task-priority">Priorité</label>
+            <select id="edit-task-priority" class="styled-select">
+              <option value="low">Basse</option>
+              <option value="normal">Normale</option>
+              <option value="high">Haute</option>
+              <option value="urgent">Critique (Urgente)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="edit-task-due-date">Échéance</label>
+            <input type="date" id="edit-task-due-date" class="styled-date-input">
+          </div>
+        </div>
+        <div class="form-group checkbox-group">
+          <label class="custom-check-label">
+            <input type="checkbox" id="edit-task-has-progress">
+            <span class="custom-check-box"></span>
+            <div class="check-text">
+              <strong>Barre de progression (0 à 100%)</strong>
+              <small>Permet un suivi graduel avec curseur et boutons rapides +25% / 100%.</small>
+            </div>
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary close-modal-btn">Annuler</button>
+          <button type="submit" class="btn btn-primary">Enregistrer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Modal de confirmation & dialogue élégant (Dark Pro Glassmorphism) -->
   <div class="modal-backdrop hidden" id="confirm-modal">
     <div class="modal confirm-dialog">
@@ -1541,6 +1686,7 @@
       <p class="confirm-message" id="confirm-message"></p>
       <div class="modal-actions confirm-actions">
         <button type="button" class="btn btn-secondary" id="confirm-cancel-btn">Annuler</button>
+        <button type="button" class="btn btn-danger hidden" id="confirm-extra-btn">Option</button>
         <button type="button" class="btn btn-danger" id="confirm-ok-btn">Confirmer</button>
       </div>
     </div>
@@ -1608,6 +1754,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=5"></script>
+  <script type="module" src="js/main.js?v=8"></script>
 </body>
 </html>

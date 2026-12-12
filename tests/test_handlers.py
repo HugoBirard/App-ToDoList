@@ -370,5 +370,24 @@ class HandlersTestCase(unittest.TestCase):
         status, del_imp = self._request("DELETE", f"/api/salons/{imp_code['id']}")
         self.assertEqual(status, 200)
 
+    def test_nested_folders_api_and_cycle_rejection(self):
+        s1, parent = self._request("POST", "/api/folders", {"name": "Parent API"})
+        self.assertEqual(s1, 201)
+        s2, child = self._request("POST", "/api/folders", {"name": "Enfant API", "parent_id": parent["id"]})
+        self.assertEqual(s2, 201)
+        self.assertEqual(child["parent_id"], parent["id"])
+
+        status, err = self._request("PUT", f"/api/folders/{parent['id']}", {"parent_id": child["id"]})
+        self.assertEqual(status, 400)
+        self.assertIn("error", err)
+
+    def test_csp_header_present(self):
+        url = f"{self.base_url}/api/data"
+        req = urllib.request.Request(url)
+        with urllib.request.urlopen(req) as resp:
+            csp = resp.headers.get("Content-Security-Policy", "")
+            self.assertIn("default-src 'self'", csp)
+            self.assertIn("frame-ancestors 'none'", csp)
+
 if __name__ == "__main__":
     unittest.main()

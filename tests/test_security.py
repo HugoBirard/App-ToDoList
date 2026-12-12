@@ -17,7 +17,7 @@ from http.server import ThreadingHTTPServer
 
 from backend.database import init_db
 from backend.handlers import TodoRequestHandler
-from backend.services import TodoService, _safe_color, _safe_bg_type
+from backend.services import TodoService, _safe_color, _safe_bg_type, _safe_main_background
 
 
 class SecurityTestCase(unittest.TestCase):
@@ -322,6 +322,18 @@ class SecurityTestCase(unittest.TestCase):
         # Les réglages non-sensibles doivent bien être importés
         data = service.get_all_data()
         self.assertEqual(data["settings"].get("discord_author_name"), "BackupBot")
+
+    def test_safe_main_background_rejects_css_injection(self):
+        """main_background doit accepter hex, gradient, thèmes locaux /assets/ et rejeter toute injection CSS."""
+        self.assertEqual(_safe_main_background("#090a0d"), "#090a0d")
+        grad = "linear-gradient(135deg, #08090c 0%, #1a1e2b 100%)"
+        self.assertEqual(_safe_main_background(grad), grad)
+        local_theme = 'url("/assets/themes/street-brick-graffiti.svg") center / cover no-repeat fixed #0b0c10'
+        self.assertEqual(_safe_main_background(local_theme), local_theme)
+
+        self.assertNotIn("evil.com", _safe_main_background("url('https://evil.com/leak.png')"))
+        self.assertNotIn(";", _safe_main_background("#000; background-image: url(https://evil.com)"))
+        self.assertNotIn("<script>", _safe_main_background("<script>alert(1)</script>"))
 
 
 if __name__ == "__main__":
