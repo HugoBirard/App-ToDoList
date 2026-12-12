@@ -572,6 +572,13 @@ export async function handleFolderSubmit(e) {
     if (folderId) {
       const updated = await api(`/api/folders/${folderId}`, 'PUT', folderData);
       if (updated) {
+        if (parentId !== null && !Object.prototype.hasOwnProperty.call(updated, 'parent_id')) {
+          showToast(
+            "Le serveur local tourne encore sur une ancienne version. Fermez complètement l'application puis relancez-la pour activer les sous-dossiers.",
+            "warning",
+            6500
+          );
+        }
         const idx = state.folders.findIndex(f => Number(f.id) === parseInt(folderId, 10));
         if (idx !== -1) state.folders[idx] = updated;
         if (parentId) {
@@ -590,6 +597,17 @@ export async function handleFolderSubmit(e) {
       const created = await api('/api/folders', 'POST', folderData);
       if (created) {
         state.folders.push(created);
+        if (parentId !== null && !Object.prototype.hasOwnProperty.call(created, 'parent_id')) {
+          closeFolderModal();
+          applyActiveBackground();
+          renderFolders();
+          await showNotificationDialog({
+            title: "Redémarrage requis après mise à jour",
+            message: "Le dossier a été créé, mais le serveur local en arrière-plan utilise encore l'ancienne version sans les sous-dossiers.\n\nFermez complètement toutes les fenêtres de ToDoList (et le serveur si lancé en terminal), puis relancez l'application.",
+            icon: "info"
+          });
+          return;
+        }
         if (parentId) {
           state.collapsedFolders.delete(parentId);
           state.orgchartCollapsed.delete(parentId);
@@ -598,7 +616,7 @@ export async function handleFolderSubmit(e) {
         if (!stayingOnOrgChart) {
           selectFolderView(created.id);
         }
-        showToast(`Dossier "${created.name}" créé.`, "success");
+        showToast(parentId ? `Sous-dossier "${created.name}" créé.` : `Dossier "${created.name}" créé.`, "success");
       } else {
         showToast("Impossible de créer le dossier.", "error");
         return;

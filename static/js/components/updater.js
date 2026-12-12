@@ -81,10 +81,15 @@ export async function applyUpdate() {
       hideUpdateBanner();
       showTabBadge(false);
 
+      const needsFullRestart = Boolean(res.backend_changed && !res.backend_reloaded);
+      const reloadMsg = needsFullRestart
+        ? "La nouvelle version de ToDoList est prête (avec des améliorations du serveur local).\nVos données ont été intégralement préservées.\n\nFermez puis rouvrez complètement l'application pour activer toutes les nouveautés."
+        : "La nouvelle version de ToDoList est prête.\nVos données, tâches et dossiers ont été intégralement préservés.\n\nSouhaitez-vous recharger l'application maintenant pour appliquer les changements ?";
+
       const reload = await showConfirmDialog({
         title: "🎉 Mise à jour installée avec succès !",
-        message: "La nouvelle version de ToDoList est prête.\nVos données, tâches et dossiers ont été intégralement préservés.\n\nSouhaitez-vous recharger l'application maintenant pour appliquer les changements ?",
-        confirmText: "Relancer l'application",
+        message: reloadMsg,
+        confirmText: "Recharger l'interface",
         cancelText: "Plus tard",
         icon: "check"
       });

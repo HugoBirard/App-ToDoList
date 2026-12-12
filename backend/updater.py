@@ -8,6 +8,7 @@ import logging
 import os
 import shutil
 import subprocess
+import sys
 from .config import BASE_DIR, DEFAULT_DB_PATH
 
 logger = logging.getLogger("todolist.updater")
@@ -155,7 +156,15 @@ def apply_update(db_path=None):
 
     # 2. Gestion propre des modifications de code locales si existantes
     had_stash = False
+    old_head = ""
     try:
+        res_old_head = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=BASE_DIR, capture_output=True, text=True, timeout=3
+        )
+        if res_old_head.returncode == 0:
+            old_head = res_old_head.stdout.strip()
+
         res_status = subprocess.run(
             ["git", "status", "--porcelain", "-uno"],
             cwd=BASE_DIR, capture_output=True, text=True, timeout=5
@@ -183,7 +192,41 @@ def apply_update(db_path=None):
         if had_stash:
             subprocess.run(["git", "stash", "pop"], cwd=BASE_DIR, capture_output=True, timeout=5)
 
-        # 4. Actualisation des raccourcis et icônes
+        # 4. Détection des changements backend et migration SQLite immédiate avec le nouveau code
+        backend_changed = False
+        if old_head:
+            try:
+                res_diff = subprocess.run(
+                    ["git", "diff", "--name-only", f"{old_head}..HEAD"],
+                    cwd=BASE_DIR, capture_output=True, text=True, timeout=5
+                )
+                if res_diff.returncode == 0:
+                    changed_files = [f.strip() for f in res_diff.stdout.splitlines() if f.strip()]
+                    backend_changed = any(
+                        f.startswith("backend/") or f in ("server.py", "main.py")
+                        for f in changed_files
+                    )
+            except Exception:
+                backend_changed = True
+
+        # Appliquer les migrations de schéma de la nouvelle version sur la base active
+        try:
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    "import sys; from backend.database import init_db; init_db(sys.argv[1] or None)",
+                    active_db or "",
+                ],
+                cwd=BASE_DIR,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+        except Exception as e:
+            logger.warning("Migration SQLite post-mise à jour non bloquante: %s", e)
+
+        # 5. Actualisation des raccourcis et icônes
         raccourci_script = os.path.join(BASE_DIR, "installer-raccourci.sh")
         if os.path.exists(raccourci_script):
             try:
@@ -191,7 +234,7 @@ def apply_update(db_path=None):
             except Exception as e:
                 logger.debug("Rafraîchissement raccourci non bloquant: %s", e)
 
-        # 5. Récupération du nouveau commit
+        # 6. Récupération du nouveau commit
         res_new_head = subprocess.run(
             ["git", "rev-parse", "--short", "HEAD"],
             cwd=BASE_DIR, capture_output=True, text=True, timeout=3
@@ -202,6 +245,7 @@ def apply_update(db_path=None):
             "success": True,
             "message": "Application mise à jour avec succès !",
             "new_commit": new_commit,
+            "backend_changed": backend_changed,
             "backup_created": bool(backup_file and os.path.exists(backup_file)),
             "backup_path": backup_file
         }

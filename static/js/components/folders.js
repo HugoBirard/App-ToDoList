@@ -194,10 +194,16 @@ function renderFolderNodeInSidebar(folder, depth, listEl) {
       renderFolders();
 
       const updated = await api(`/api/folders/${sourceId}`, 'PUT', { parent_id: targetId });
-      if (!updated) {
+      if (!updated || !Object.prototype.hasOwnProperty.call(updated, 'parent_id')) {
         sourceFolder.parent_id = prevParent;
         renderFolders();
-        showToast("Erreur lors du déplacement du dossier.", "error");
+        showToast(
+          !updated
+            ? "Erreur lors du déplacement du dossier."
+            : "Redémarrez complètement ToDoList après la mise à jour pour activer les sous-dossiers.",
+          !updated ? "error" : "warning",
+          5500
+        );
       } else {
         showToast(`"${sourceFolder.name}" placé dans "${targetFolder.name}".`, "success");
       }

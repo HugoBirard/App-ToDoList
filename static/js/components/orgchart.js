@@ -180,11 +180,17 @@ async function moveFolderInOrgChart(sourceId, targetParentId) {
   renderOrgChart();
 
   const updated = await api(`/api/folders/${sourceId}`, 'PUT', { parent_id: normalizedTarget });
-  if (!updated) {
+  if (!updated || !Object.prototype.hasOwnProperty.call(updated, 'parent_id')) {
     folder.parent_id = prevParent;
     renderFolders();
     renderOrgChart();
-    showToast("Erreur lors du déplacement du dossier.", "error");
+    showToast(
+      !updated
+        ? "Erreur lors du déplacement du dossier."
+        : "Redémarrez complètement ToDoList après la mise à jour pour activer les sous-dossiers.",
+      !updated ? "error" : "warning",
+      5500
+    );
   } else {
     const idx = state.folders.findIndex(f => f.id === sourceId);
     if (idx !== -1) state.folders[idx] = updated;

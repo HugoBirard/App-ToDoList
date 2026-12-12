@@ -5,6 +5,7 @@ Lie les requêtes HTTP entrantes aux méthodes du TodoService de façon robuste 
 
 import base64
 import hmac
+import importlib
 import json
 import logging
 import os
@@ -43,6 +44,31 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         self.service = TodoService(db_path=self.db_path)
         super().__init__(*args, directory=STATIC_DIR, **kwargs)
+
+    def _hot_reload_backend_modules(self):
+        """Recharge à chaud les modules backend et applique les migrations SQLite après une mise à jour 1-clic."""
+        global TodoService, send_test_message, check_for_updates, apply_update
+        try:
+            from . import database as _db_mod
+            from . import discord as _discord_mod
+            from . import services as _services_mod
+            from . import updater as _updater_mod
+
+            _db_mod = importlib.reload(_db_mod)
+            _discord_mod = importlib.reload(_discord_mod)
+            _services_mod = importlib.reload(_services_mod)
+            _updater_mod = importlib.reload(_updater_mod)
+
+            _db_mod.init_db(self.db_path)
+            TodoService = _services_mod.TodoService
+            send_test_message = _discord_mod.send_test_message
+            check_for_updates = _updater_mod.check_for_updates
+            apply_update = _updater_mod.apply_update
+            self.service = TodoService(db_path=self.db_path)
+            return True
+        except Exception as err:
+            logger.warning("Rechargement à chaud du backend incomplet: %s", err)
+            return False
 
     def log_message(self, format, *args):
         # Silence les logs HTTP répétitifs en console
@@ -528,6 +554,8 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
             # POST /api/system/apply-update
             if path == "/api/system/apply-update":
                 res = apply_update(db_path=self.db_path)
+                if res.get("success") and res.get("backend_changed"):
+                    res["backend_reloaded"] = self._hot_reload_backend_modules()
                 self.send_json(res, status=200 if res.get("success") else 500)
                 return
 
