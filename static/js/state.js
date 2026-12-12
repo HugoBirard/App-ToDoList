@@ -30,7 +30,19 @@ export const PRESETS = {
   'espresso': 'linear-gradient(135deg, #140f0c 0%, #221914 50%, #30231b 100%)',
   'aurora': 'linear-gradient(135deg, #06141b 0%, #0d2433 48%, #151b38 100%)',
 
-  // Univers Artistiques & Subcultures Immersifs (Textures et décors complets)
+  // Univers Artistiques Clairs (Illustrations vectorielles immersives)
+  'light-kyoto': 'url("/assets/themes/light-kyoto-sakura.svg") center / cover no-repeat fixed #fff5f7',
+  'light-atelier': 'url("/assets/themes/light-bauhaus-atelier.svg") center / cover no-repeat fixed #fbf9f4',
+  'light-botanical': 'url("/assets/themes/light-botanical-greenhouse.svg") center / cover no-repeat fixed #f6fcf8',
+  'light-alps': 'url("/assets/themes/light-alpine-clouds.svg") center / cover no-repeat fixed #f0f9ff',
+  'light-mediterranean': 'url("/assets/themes/light-mediterranean-arch.svg") center / cover no-repeat fixed #fffaf3',
+
+  // Univers Artistiques & Subcultures Sombres (Textures et décors complets)
+  'dark-cosmos': 'url("/assets/themes/dark-cosmos-nebula.svg") center / cover no-repeat fixed #04050e',
+  'dark-samurai': 'url("/assets/themes/dark-crimson-moon.svg") center / cover no-repeat fixed #070408',
+  'dark-biolum': 'url("/assets/themes/dark-bioluminescent-forest.svg") center / cover no-repeat fixed #030d12',
+  'dark-artdeco': 'url("/assets/themes/dark-artdeco-gatsby.svg") center / cover no-repeat fixed #070a14',
+  'dark-blueprint': 'url("/assets/themes/dark-tech-blueprint.svg") center / cover no-repeat fixed #071426',
   'street': 'url("/assets/themes/street-brick-graffiti.svg") center / cover no-repeat fixed #0b0c10',
   'techno': 'url("/assets/themes/techno-concrete-laser.svg") center / cover no-repeat fixed #030304',
   'cyberpunk': 'url("/assets/themes/cyberpunk-netrunner-hack.svg") center / cover no-repeat fixed #05010a',
@@ -66,7 +78,19 @@ export const THEME_PROFILES = {
   'espresso': { mode: 'dark', styleId: 'espresso', accent: '#f59e0b', accentHover: '#d97706', titlebar: 'match-bg', metaColor: '#140f0c' },
   'aurora': { mode: 'dark', styleId: 'aurora', accent: '#2dd4bf', accentHover: '#14b8a6', titlebar: 'glass', metaColor: '#06141b' },
 
-  // Profils Artistiques
+  // Profils Artistiques Clairs
+  'light-kyoto': { mode: 'light', styleId: 'light-kyoto', accent: '#e11d48', accentHover: '#be123c', titlebar: 'transparent', metaColor: '#fff5f7' },
+  'light-atelier': { mode: 'light', styleId: 'light-atelier', accent: '#2563eb', accentHover: '#1d4ed8', titlebar: 'transparent', metaColor: '#fbf9f4' },
+  'light-botanical': { mode: 'light', styleId: 'light-botanical', accent: '#059669', accentHover: '#047857', titlebar: 'transparent', metaColor: '#f6fcf8' },
+  'light-alps': { mode: 'light', styleId: 'light-alps', accent: '#0284c7', accentHover: '#0369a1', titlebar: 'transparent', metaColor: '#f0f9ff' },
+  'light-mediterranean': { mode: 'light', styleId: 'light-mediterranean', accent: '#c2410c', accentHover: '#9a3412', titlebar: 'transparent', metaColor: '#fffaf3' },
+
+  // Profils Artistiques Sombres
+  'dark-cosmos': { mode: 'dark', styleId: 'dark-cosmos', accent: '#38bdf8', accentHover: '#0284c7', titlebar: 'glass', metaColor: '#04050e' },
+  'dark-samurai': { mode: 'dark', styleId: 'dark-samurai', accent: '#ef4444', accentHover: '#dc2626', titlebar: 'match-bg', metaColor: '#070408' },
+  'dark-biolum': { mode: 'dark', styleId: 'dark-biolum', accent: '#2dd4bf', accentHover: '#0d9488', titlebar: 'zen', metaColor: '#030d12' },
+  'dark-artdeco': { mode: 'dark', styleId: 'dark-artdeco', accent: '#eab308', accentHover: '#ca8a04', titlebar: 'luxury', metaColor: '#070a14' },
+  'dark-blueprint': { mode: 'dark', styleId: 'dark-blueprint', accent: '#60a5fa', accentHover: '#3b82f6', titlebar: 'glass', metaColor: '#071426' },
   'street': { mode: 'dark', styleId: 'street', accent: '#ccff00', titlebar: 'street', metaColor: '#0b0c10' },
   'techno': { mode: 'dark', styleId: 'techno', accent: '#ffffff', titlebar: 'techno', metaColor: '#030304' },
   'cyberpunk': { mode: 'dark', styleId: 'cyberpunk', accent: '#ff007f', titlebar: 'cyberpunk', metaColor: '#05010a' },

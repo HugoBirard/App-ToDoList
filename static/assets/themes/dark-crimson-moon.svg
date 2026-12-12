@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="100%" height="100%">
+  <defs>
+    <linearGradient id="samurai-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#070408"/>
+      <stop offset="58%" stop-color="#19070d"/>
+      <stop offset="100%" stop-color="#090306"/>
+    </linearGradient>
+    <radialGradient id="crimson-moon-glow" cx="72%" cy="36%" r="36%">
+      <stop offset="0%" stop-color="#ef4444" stop-opacity="0.42"/>
+      <stop offset="48%" stop-color="#991b1b" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#070408" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="moon-disc" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fca5a5"/>
+      <stop offset="45%" stop-color="#ef4444"/>
+      <stop offset="100%" stop-color="#991b1b"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1920" height="1080" fill="url(#samurai-sky)"/>
+  <rect width="1920" height="1080" fill="url(#crimson-moon-glow)"/>
+
+  <!-- Grande Lune Rouge -->
+  <circle cx="1380" cy="390" r="185" fill="url(#moon-disc)" opacity="0.72"/>
+
+  <!-- Nuages sombres traversant la lune -->
+  <g fill="#0c0408" opacity="0.65">
+    <path d="M 1080,435 Q 1240,400 1420,428 Q 1580,445 1740,415 L 1740,455 Q 1540,475 1340,455 Q 1180,470 1080,450 Z"/>
+    <path d="M 1160,330 Q 1290,312 1460,332 Q 1560,342 1650,322 L 1650,344 Q 1490,362 1320,346 Q 1220,352 1160,342 Z"/>
+  </g>
+
+  <!-- Crêtes montagneuses à l'encre -->
+  <path d="M 0,880 L 340,690 L 680,830 L 1060,650 L 1420,820 L 1720,680 L 1920,760 L 1920,1080 L 0,1080 Z" fill="#12060b"/>
+  <path d="M 0,940 Q 480,850 960,930 T 1920,890 L 1920,1080 L 0,1080 Z" fill="#080205"/>
+
+  <!-- Silhouette Pagode & Torii à droite -->
+  <g transform="translate(1520, 740)" fill="#050204" stroke="#ef4444" stroke-opacity="0.24" stroke-width="1.5">
+    <path d="M -90,0 Q 0,18 90,0 L 84,14 Q 0,28 -84,14 Z"/>
+    <rect x="-70" y="26" width="140" height="10"/>
+    <rect x="-52" y="14" width="14" height="130"/>
+    <rect x="38" y="14" width="14" height="130"/>
+  </g>
+
+  <!-- Braises / pétales écarlates flottants -->
+  <g fill="#f87171" opacity="0.45">
+    <ellipse cx="1180" cy="590" rx="6" ry="3" transform="rotate(-25 1180 590)"/>
+    <ellipse cx="1290" cy="640" rx="5" ry="2.5" transform="rotate(30 1290 640)"/>
+    <ellipse cx="1480" cy="540" rx="7" ry="3.5" transform="rotate(-15 1480 540)"/>
+    <ellipse cx="1640" cy="610" rx="5" ry="2.5" transform="rotate(42 1640 610)"/>
+    <ellipse cx="980" cy="510" rx="4.5" ry="2.2" transform="rotate(-35 980 510)"/>
+  </g>
+</svg>

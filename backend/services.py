@@ -30,6 +30,8 @@ _VALID_PRESET_KEYS = {
     "nord-dark", "dracula", "ocean-abyss", "rose-noir", "espresso", "aurora",
     "light-porcelain", "light-paper", "light-sakura", "light-matcha",
     "light-nordic", "light-lavender", "light-peach", "light-sand",
+    "light-kyoto", "light-atelier", "light-botanical", "light-alps", "light-mediterranean",
+    "dark-cosmos", "dark-samurai", "dark-biolum", "dark-artdeco", "dark-blueprint",
     "street", "techno", "cyberpunk", "y2k", "arcade", "luxury", "zen", "lava"
 }
 SENSITIVE_SETTINGS_KEYS = {"discord_webhook_url"}

@@ -5976,3 +5976,158 @@ html[data-theme="light"][data-theme-style="light-sand"] {
   color: #06141b;
   font-weight: 700;
 }
+
+/* ==========================================================================
+   UNIVERS ARTISTIQUES CLAIRS & SOMBRES (ILLUSTRATIONS VECTORIELLES)
+   ========================================================================== */
+
+/* --- 5 Univers Artistiques Clairs --- */
+html[data-theme="light"][data-theme-style="light-kyoto"] {
+  background-color: #fff5f7;
+  --bg-primary: rgba(255, 245, 247, 0.84);
+  --bg-secondary: rgba(255, 255, 255, 0.86);
+  --bg-card: rgba(255, 255, 255, 0.84);
+  --border: rgba(225, 29, 72, 0.14);
+}
+
+html[data-theme="light"][data-theme-style="light-atelier"] {
+  background-color: #fbf9f4;
+  --bg-primary: rgba(251, 249, 244, 0.84);
+  --bg-secondary: rgba(255, 254, 251, 0.88);
+  --bg-card: rgba(255, 254, 251, 0.86);
+  --border: rgba(37, 99, 235, 0.14);
+}
+
+html[data-theme="light"][data-theme-style="light-botanical"] {
+  background-color: #f6fcf8;
+  --bg-primary: rgba(246, 252, 248, 0.84);
+  --bg-secondary: rgba(255, 255, 255, 0.86);
+  --bg-card: rgba(255, 255, 255, 0.84);
+  --border: rgba(5, 150, 105, 0.15);
+}
+
+html[data-theme="light"][data-theme-style="light-alps"] {
+  background-color: #f0f9ff;
+  --bg-primary: rgba(240, 249, 255, 0.84);
+  --bg-secondary: rgba(255, 255, 255, 0.86);
+  --bg-card: rgba(255, 255, 255, 0.84);
+  --border: rgba(2, 132, 199, 0.14);
+}
+
+html[data-theme="light"][data-theme-style="light-mediterranean"] {
+  background-color: #fffaf3;
+  --bg-primary: rgba(255, 250, 243, 0.84);
+  --bg-secondary: rgba(255, 253, 250, 0.87);
+  --bg-card: rgba(255, 253, 250, 0.85);
+  --border: rgba(194, 65, 12, 0.15);
+}
+
+[data-theme="light"][data-theme-style="light-kyoto"] .sidebar,
+[data-theme="light"][data-theme-style="light-atelier"] .sidebar,
+[data-theme="light"][data-theme-style="light-botanical"] .sidebar,
+[data-theme="light"][data-theme-style="light-alps"] .sidebar,
+[data-theme="light"][data-theme-style="light-mediterranean"] .sidebar {
+  background-color: rgba(255, 255, 255, 0.78);
+}
+
+[data-theme="light"][data-theme-style="light-kyoto"] .task-item,
+[data-theme="light"][data-theme-style="light-atelier"] .task-item,
+[data-theme="light"][data-theme-style="light-botanical"] .task-item,
+[data-theme="light"][data-theme-style="light-alps"] .task-item,
+[data-theme="light"][data-theme-style="light-mediterranean"] .task-item,
+[data-theme="light"][data-theme-style="light-kyoto"] .add-task-card,
+[data-theme="light"][data-theme-style="light-atelier"] .add-task-card,
+[data-theme="light"][data-theme-style="light-botanical"] .add-task-card,
+[data-theme="light"][data-theme-style="light-alps"] .add-task-card,
+[data-theme="light"][data-theme-style="light-mediterranean"] .add-task-card,
+[data-theme="light"][data-theme-style="light-kyoto"] .progress-container,
+[data-theme="light"][data-theme-style="light-atelier"] .progress-container,
+[data-theme="light"][data-theme-style="light-botanical"] .progress-container,
+[data-theme="light"][data-theme-style="light-alps"] .progress-container,
+[data-theme="light"][data-theme-style="light-mediterranean"] .progress-container {
+  background: rgba(255, 255, 255, 0.84);
+}
+
+/* --- 5 Nouveaux Univers Artistiques Sombres --- */
+[data-theme-style="dark-cosmos"] {
+  --bg-primary: rgba(6, 8, 22, 0.74);
+  --bg-secondary: rgba(11, 16, 38, 0.80);
+  --bg-card: rgba(13, 19, 44, 0.70);
+  --bg-surface: rgba(16, 23, 52, 0.78);
+  --border: rgba(56, 189, 248, 0.22);
+}
+
+[data-theme-style="dark-samurai"] {
+  --bg-primary: rgba(12, 5, 10, 0.76);
+  --bg-secondary: rgba(22, 8, 14, 0.82);
+  --bg-card: rgba(26, 9, 16, 0.72);
+  --bg-surface: rgba(32, 11, 20, 0.80);
+  --border: rgba(239, 68, 68, 0.24);
+}
+
+[data-theme-style="dark-biolum"] {
+  --bg-primary: rgba(4, 15, 20, 0.74);
+  --bg-secondary: rgba(7, 25, 32, 0.80);
+  --bg-card: rgba(8, 29, 38, 0.70);
+  --bg-surface: rgba(11, 35, 46, 0.78);
+  --border: rgba(45, 212, 191, 0.24);
+}
+
+[data-theme-style="dark-artdeco"] {
+  --bg-primary: rgba(8, 11, 22, 0.78);
+  --bg-secondary: rgba(14, 20, 36, 0.84);
+  --bg-card: rgba(15, 21, 38, 0.74);
+  --bg-surface: rgba(19, 26, 46, 0.82);
+  --border: rgba(234, 179, 8, 0.26);
+}
+
+[data-theme-style="dark-blueprint"] {
+  --bg-primary: rgba(7, 20, 38, 0.78);
+  --bg-secondary: rgba(10, 29, 56, 0.84);
+  --bg-card: rgba(11, 32, 62, 0.72);
+  --bg-surface: rgba(14, 38, 72, 0.82);
+  --border: rgba(96, 165, 250, 0.28);
+}
+
+[data-theme-style="dark-cosmos"] .btn-add-task,
+[data-theme-style="dark-samurai"] .btn-add-task,
+[data-theme-style="dark-biolum"] .btn-add-task,
+[data-theme-style="dark-artdeco"] .btn-add-task,
+[data-theme-style="dark-blueprint"] .btn-add-task {
+  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-hover) 100%);
+}
+
+[data-theme-style="dark-cosmos"] .btn-primary,
+[data-theme-style="dark-biolum"] .btn-primary,
+[data-theme-style="dark-artdeco"] .btn-primary,
+[data-theme-style="dark-cosmos"] .filter-tab.active,
+[data-theme-style="dark-biolum"] .filter-tab.active,
+[data-theme-style="dark-artdeco"] .filter-tab.active {
+  color: #060b14;
+  font-weight: 700;
+}
+
+[data-theme-style="dark-artdeco"] .task-item,
+[data-theme-style="dark-blueprint"] .task-item {
+  border-radius: 6px;
+}
+
+[data-theme-style="dark-cosmos"] .progress-fill {
+  background: linear-gradient(90deg, #38bdf8, #a855f7);
+}
+
+[data-theme-style="dark-samurai"] .progress-fill {
+  background: linear-gradient(90deg, #dc2626, #f97316);
+}
+
+[data-theme-style="dark-biolum"] .progress-fill {
+  background: linear-gradient(90deg, #2dd4bf, #38bdf8);
+}
+
+[data-theme-style="dark-artdeco"] .progress-fill {
+  background: linear-gradient(90deg, #eab308, #fef08a);
+}
+
+[data-theme-style="dark-blueprint"] .progress-fill {
+  background: linear-gradient(90deg, #60a5fa, #38bdf8);
+}

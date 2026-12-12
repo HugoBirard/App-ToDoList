@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="100%" height="100%">
+  <defs>
+    <linearGradient id="biolum-sky" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0%" stop-color="#030d12"/>
+      <stop offset="50%" stop-color="#071d24"/>
+      <stop offset="100%" stop-color="#030c10"/>
+    </linearGradient>
+    <linearGradient id="aurora-ribbon" x1="0" y1="0" x2="1" y2="0.2">
+      <stop offset="0%" stop-color="#2dd4bf" stop-opacity="0"/>
+      <stop offset="30%" stop-color="#2dd4bf" stop-opacity="0.22"/>
+      <stop offset="65%" stop-color="#38bdf8" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#818cf8" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="firefly-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#5eead4" stop-opacity="0.95"/>
+      <stop offset="40%" stop-color="#2dd4bf" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#2dd4bf" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1920" height="1080" fill="url(#biolum-sky)"/>
+
+  <!-- Voiles d'aurore boréale -->
+  <path d="M 0,280 Q 480,120 960,240 T 1920,160 L 1920,420 Q 1440,510 960,390 T 0,460 Z" fill="url(#aurora-ribbon)"/>
+  <path d="M 200,150 Q 720,40 1240,170 T 1920,90 L 1920,250 Q 1380,320 880,210 T 200,290 Z" fill="url(#aurora-ribbon)" opacity="0.7"/>
+
+  <!-- Silhouettes de sapins & forêt profonde -->
+  <path d="M 0,880 L 120,760 L 210,850 L 340,700 L 460,840 L 600,740 L 740,860 L 920,780 L 1120,870 L 1340,710 L 1480,820 L 1640,660 L 1790,790 L 1920,710 L 1920,1080 L 0,1080 Z" fill="#04151b"/>
+  <path d="M 0,940 L 80,860 L 160,940 L 260,820 L 360,950 L 520,890 L 720,960 L 1180,940 L 1380,830 L 1520,930 L 1700,800 L 1840,920 L 1920,850 L 1920,1080 L 0,1080 Z" fill="#020b0f"/>
+
+  <!-- Lucioles bioluminescentes -->
+  <g>
+    <circle cx="1420" cy="690" r="24" fill="url(#firefly-glow)"/>
+    <circle cx="1580" cy="760" r="18" fill="url(#firefly-glow)"/>
+    <circle cx="1280" cy="810" r="20" fill="url(#firefly-glow)"/>
+    <circle cx="1740" cy="620" r="22" fill="url(#firefly-glow)"/>
+    <circle cx="420" cy="790" r="20" fill="url(#firefly-glow)"/>
+    <circle cx="260" cy="710" r="16" fill="url(#firefly-glow)"/>
+    <circle cx="960" cy="850" r="16" fill="url(#firefly-glow)"/>
+    <circle cx="1140" cy="660" r="14" fill="url(#firefly-glow)"/>
+  </g>
+</svg>

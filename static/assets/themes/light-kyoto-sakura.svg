@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="100%" height="100%">
+  <defs>
+    <linearGradient id="kyoto-sky" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0%" stop-color="#fff5f7"/>
+      <stop offset="45%" stop-color="#fde8ee"/>
+      <stop offset="78%" stop-color="#f9d8e3"/>
+      <stop offset="100%" stop-color="#f5e9f0"/>
+    </linearGradient>
+    <radialGradient id="kyoto-sun-halo" cx="72%" cy="30%" r="34%">
+      <stop offset="0%" stop-color="#fb7185" stop-opacity="0.28"/>
+      <stop offset="45%" stop-color="#fda4af" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#fff5f7" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fuji-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#cbd5e1" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#e2d9e8" stop-opacity="0.25"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1920" height="1080" fill="url(#kyoto-sky)"/>
+  <rect width="1920" height="1080" fill="url(#kyoto-sun-halo)"/>
+
+  <!-- Soleil levant minimaliste -->
+  <circle cx="1380" cy="310" r="135" fill="#fb7185" opacity="0.22"/>
+  <circle cx="1380" cy="310" r="95" fill="#f43f5e" opacity="0.16"/>
+
+  <!-- Montagnes lointaines & silhouette du Mont Fuji -->
+  <path d="M 0,880 Q 320,740 680,820 T 1320,760 L 1460,570 Q 1500,520 1540,570 L 1760,810 L 1920,790 L 1920,1080 L 0,1080 Z" fill="url(#fuji-grad)"/>
+  <!-- Neige au sommet du Fuji -->
+  <path d="M 1460,570 Q 1500,520 1540,570 L 1575,612 Q 1545,595 1525,615 Q 1500,592 1476,614 Q 1455,598 1428,612 Z" fill="#ffffff" opacity="0.78"/>
+
+  <!-- Brume douce sur la vallée -->
+  <path d="M 0,870 Q 480,820 960,875 T 1920,855 L 1920,1080 L 0,1080 Z" fill="#ffffff" opacity="0.45"/>
+
+  <!-- Porte Torii minimaliste à droite -->
+  <g transform="translate(1540, 745)" fill="#be123c" opacity="0.26">
+    <path d="M -95,0 Q 0,18 95,0 L 90,14 Q 0,28 -90,14 Z"/>
+    <rect x="-74" y="26" width="148" height="10" rx="2"/>
+    <rect x="-54" y="14" width="14" height="115" rx="2"/>
+    <rect x="40" y="14" width="14" height="115" rx="2"/>
+    <rect x="-7" y="14" width="14" height="22" rx="1"/>
+  </g>
+
+  <!-- Branches de cerisier Sakura encadrant les coins -->
+  <g stroke="#9f1239" stroke-linecap="round" fill="none" opacity="0.22">
+    <path d="M 1920,110 Q 1760,150 1630,235 Q 1540,295 1470,340" stroke-width="6"/>
+    <path d="M 1760,150 Q 1690,105 1615,120" stroke-width="3.5"/>
+    <path d="M 1640,228 Q 1610,305 1550,355" stroke-width="3"/>
+    <path d="M 0,180 Q 130,210 230,275" stroke-width="5"/>
+    <path d="M 120,205 Q 175,155 245,165" stroke-width="3"/>
+  </g>
+
+  <!-- Fleurs & pétales de Sakura flottants -->
+  <g fill="#f43f5e" opacity="0.22">
+    <circle cx="1635" cy="230" r="14"/><circle cx="1615" cy="246" r="11"/><circle cx="1655" cy="245" r="10"/>
+    <circle cx="1510" cy="322" r="12"/><circle cx="1485" cy="340" r="10"/><circle cx="1745" cy="145" r="13"/>
+    <circle cx="1615" cy="120" r="11"/><circle cx="1820" cy="120" r="15"/><circle cx="1560" cy="355" r="9"/>
+    <circle cx="220" cy="268" r="12"/><circle cx="242" cy="166" r="10"/><circle cx="155" cy="222" r="11"/>
+  </g>
+  <g fill="#fb7185" opacity="0.34">
+    <ellipse cx="1320" cy="430" rx="8" ry="4" transform="rotate(-25 1320 430)"/>
+    <ellipse cx="1180" cy="520" rx="7" ry="3.5" transform="rotate(35 1180 520)"/>
+    <ellipse cx="1440" cy="510" rx="6" ry="3" transform="rotate(-40 1440 510)"/>
+    <ellipse cx="380" cy="350" rx="7" ry="3.5" transform="rotate(28 380 350)"/>
+    <ellipse cx="520" cy="480" rx="6" ry="3" transform="rotate(-18 520 480)"/>
+    <ellipse cx="1680" cy="490" rx="8" ry="4" transform="rotate(42 1680 490)"/>
+    <ellipse cx="890" cy="260" rx="6" ry="3" transform="rotate(-30 890 260)"/>
+  </g>
+</svg>

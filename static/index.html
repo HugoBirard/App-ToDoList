@@ -7,7 +7,7 @@
   <meta name="application-name" content="ToDoList">
   <meta name="theme-color" content="#08090c">
   <link rel="icon" type="image/png" href="assets/icon.png">
-  <link rel="stylesheet" href="css/style.css?v=14">
+  <link rel="stylesheet" href="css/style.css?v=15">
 </head>
 <body>
   <!-- Calques d'arrière-plan en fondu croisé continu (zéro flash blanc) -->
@@ -663,6 +663,66 @@
                   <span class="preset-title">Violet Sombre</span>
                 </div>
               </button>
+              <button type="button" class="preset-btn folder-preset-btn" data-preset="dark-cosmos">
+                <span class="preset-swatch" style="background: url('/assets/themes/dark-cosmos-nebula.svg') center/cover, #04050e; border: 1px solid #38bdf8;"></span>
+                <div class="preset-info">
+                  <span class="preset-title">Nébuleuse &amp; Cosmos</span>
+                </div>
+              </button>
+              <button type="button" class="preset-btn folder-preset-btn" data-preset="dark-samurai">
+                <span class="preset-swatch" style="background: url('/assets/themes/dark-crimson-moon.svg') center/cover, #070408; border: 1px solid #ef4444;"></span>
+                <div class="preset-info">
+                  <span class="preset-title">Lune Rouge &amp; Torii</span>
+                </div>
+              </button>
+              <button type="button" class="preset-btn folder-preset-btn" data-preset="dark-biolum">
+                <span class="preset-swatch" style="background: url('/assets/themes/dark-bioluminescent-forest.svg') center/cover, #030d12; border: 1px solid #2dd4bf;"></span>
+                <div class="preset-info">
+                  <span class="preset-title">Forêt Biolum</span>
+                </div>
+              </button>
+              <button type="button" class="preset-btn folder-preset-btn" data-preset="dark-artdeco">
+                <span class="preset-swatch" style="background: url('/assets/themes/dark-artdeco-gatsby.svg') center/cover, #070a14; border: 1px solid #eab308;"></span>
+                <div class="preset-info">
+                  <span class="preset-title">Art Déco Gatsby</span>
+                </div>
+              </button>
+              <button type="button" class="preset-btn folder-preset-btn" data-preset="dark-blueprint">
+                <span class="preset-swatch" style="background: url('/assets/themes/dark-tech-blueprint.svg') center/cover, #071426; border: 1px solid #60a5fa;"></span>
+                <div class="preset-info">
+                  <span class="preset-title">Blueprint Tech</span>
+                </div>
+              </button>
+              <button type="button" class="preset-btn folder-preset-btn" data-preset="light-kyoto">
+                <span class="preset-swatch" style="background: url('/assets/themes/light-kyoto-sakura.svg') center/cover, #fff5f7; border: 1px solid #e11d48;"></span>
+                <div class="preset-info">
+                  <span class="preset-title">Jardin de Kyoto</span>
+                </div>
+              </button>
+              <button type="button" class="preset-btn folder-preset-btn" data-preset="light-atelier">
+                <span class="preset-swatch" style="background: url('/assets/themes/light-bauhaus-atelier.svg') center/cover, #fbf9f4; border: 1px solid #2563eb;"></span>
+                <div class="preset-info">
+                  <span class="preset-title">Atelier Bauhaus</span>
+                </div>
+              </button>
+              <button type="button" class="preset-btn folder-preset-btn" data-preset="light-botanical">
+                <span class="preset-swatch" style="background: url('/assets/themes/light-botanical-greenhouse.svg') center/cover, #f6fcf8; border: 1px solid #059669;"></span>
+                <div class="preset-info">
+                  <span class="preset-title">Serre Botanique</span>
+                </div>
+              </button>
+              <button type="button" class="preset-btn folder-preset-btn" data-preset="light-alps">
+                <span class="preset-swatch" style="background: url('/assets/themes/light-alpine-clouds.svg') center/cover, #f0f9ff; border: 1px solid #0284c7;"></span>
+                <div class="preset-info">
+                  <span class="preset-title">Sommet Alpin</span>
+                </div>
+              </button>
+              <button type="button" class="preset-btn folder-preset-btn" data-preset="light-mediterranean">
+                <span class="preset-swatch" style="background: url('/assets/themes/light-mediterranean-arch.svg') center/cover, #fffaf3; border: 1px solid #c2410c;"></span>
+                <div class="preset-info">
+                  <span class="preset-title">Riviera Terracotta</span>
+                </div>
+              </button>
             </div>
             <input type="hidden" id="folder-bg-preset-val" value="street">
           </div>
@@ -811,6 +871,51 @@
         <div class="theme-modal-body">
         <!-- ONGLET 1 : APPARENCE & FOND -->
         <div id="tab-pane-appearance" class="tab-pane active">
+        <!-- Univers Artistiques Clairs (Illustrations vectorielles immersives) -->
+        <div class="form-group">
+          <label>Univers Artistiques Clairs (Illustrations)</label>
+          <span class="sub-label">Décors illustrés lumineux et apaisants conçus pour le mode clair :</span>
+          <div class="preset-theme-grid" style="margin-top: 8px;">
+            <button type="button" class="preset-btn preset-btn-light" data-preset="light-kyoto">
+              <span class="preset-swatch" style="background: url('/assets/themes/light-kyoto-sakura.svg') center/cover, #fff5f7; border: 1px solid #e11d48;"></span>
+              <div class="preset-info">
+                <span class="preset-title">Jardin de Kyoto</span>
+                <span class="preset-tag light-tag-pink">Sakura &amp; Mont Fuji</span>
+              </div>
+            </button>
+            <button type="button" class="preset-btn preset-btn-light" data-preset="light-atelier">
+              <span class="preset-swatch" style="background: url('/assets/themes/light-bauhaus-atelier.svg') center/cover, #fbf9f4; border: 1px solid #2563eb;"></span>
+              <div class="preset-info">
+                <span class="preset-title">Atelier Bauhaus</span>
+                <span class="preset-tag light-tag-indigo">Géométrie &amp; Papier</span>
+              </div>
+            </button>
+            <button type="button" class="preset-btn preset-btn-light" data-preset="light-botanical">
+              <span class="preset-swatch" style="background: url('/assets/themes/light-botanical-greenhouse.svg') center/cover, #f6fcf8; border: 1px solid #059669;"></span>
+              <div class="preset-info">
+                <span class="preset-title">Serre Botanique</span>
+                <span class="preset-tag light-tag-green">Monstera &amp; Verrière</span>
+              </div>
+            </button>
+            <button type="button" class="preset-btn preset-btn-light" data-preset="light-alps">
+              <span class="preset-swatch" style="background: url('/assets/themes/light-alpine-clouds.svg') center/cover, #f0f9ff; border: 1px solid #0284c7;"></span>
+              <div class="preset-info">
+                <span class="preset-title">Sommet Alpin</span>
+                <span class="preset-tag light-tag-sky">Neige &amp; Nuages</span>
+              </div>
+            </button>
+            <button type="button" class="preset-btn preset-btn-light" data-preset="light-mediterranean">
+              <span class="preset-swatch" style="background: url('/assets/themes/light-mediterranean-arch.svg') center/cover, #fffaf3; border: 1px solid #c2410c;"></span>
+              <div class="preset-info">
+                <span class="preset-title">Riviera Terracotta</span>
+                <span class="preset-tag light-tag-orange">Arches &amp; Soleil</span>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <hr class="separator">
+
         <!-- Thèmes Clairs & Lumineux -->
         <div class="form-group">
           <label>Thèmes Clairs &amp; Lumineux</label>
@@ -971,11 +1076,46 @@
 
         <hr class="separator">
 
-        <!-- Univers Artistiques & Subcultures -->
+        <!-- Univers Artistiques & Subcultures (Sombres) -->
         <div class="form-group">
-          <label>Univers Artistiques &amp; Subcultures (Design Créatif)</label>
-          <span class="sub-label">Des identités visuelles complètes inspirées des mouvements underground, streetwear, cyberpunk et rétro-futuristes :</span>
+          <label>Univers Artistiques &amp; Subcultures (Sombres)</label>
+          <span class="sub-label">Des identités visuelles illustrées complètes : cosmos, samouraï, forêt lumineuse, Art Déco, cyberpunk et rétro-futurisme :</span>
           <div class="preset-theme-grid" style="margin-top: 8px;">
+            <button type="button" class="preset-btn" data-preset="dark-cosmos">
+              <span class="preset-swatch" style="background: url('/assets/themes/dark-cosmos-nebula.svg') center/cover, #04050e; border: 1px solid #38bdf8;"></span>
+              <div class="preset-info">
+                <span class="preset-title">Nébuleuse &amp; Cosmos</span>
+                <span class="preset-tag dark-tag-cyan">Planète &amp; Étoiles</span>
+              </div>
+            </button>
+            <button type="button" class="preset-btn" data-preset="dark-samurai">
+              <span class="preset-swatch" style="background: url('/assets/themes/dark-crimson-moon.svg') center/cover, #070408; border: 1px solid #ef4444;"></span>
+              <div class="preset-info">
+                <span class="preset-title">Lune Rouge &amp; Torii</span>
+                <span class="preset-tag dark-tag-rose">Nuit Japonaise</span>
+              </div>
+            </button>
+            <button type="button" class="preset-btn" data-preset="dark-biolum">
+              <span class="preset-swatch" style="background: url('/assets/themes/dark-bioluminescent-forest.svg') center/cover, #030d12; border: 1px solid #2dd4bf;"></span>
+              <div class="preset-info">
+                <span class="preset-title">Forêt Bioluminescente</span>
+                <span class="preset-tag dark-tag-teal">Lucioles &amp; Aurore</span>
+              </div>
+            </button>
+            <button type="button" class="preset-btn" data-preset="dark-artdeco">
+              <span class="preset-swatch" style="background: url('/assets/themes/dark-artdeco-gatsby.svg') center/cover, #070a14; border: 1px solid #eab308;"></span>
+              <div class="preset-info">
+                <span class="preset-title">Art Déco Gatsby</span>
+                <span class="preset-tag dark-tag-amber">Éventails &amp; Or</span>
+              </div>
+            </button>
+            <button type="button" class="preset-btn" data-preset="dark-blueprint">
+              <span class="preset-swatch" style="background: url('/assets/themes/dark-tech-blueprint.svg') center/cover, #071426; border: 1px solid #60a5fa;"></span>
+              <div class="preset-info">
+                <span class="preset-title">Blueprint Ingénieur</span>
+                <span class="preset-tag dark-tag-blue">Plan CAD &amp; Grille</span>
+              </div>
+            </button>
             <button type="button" class="preset-btn" data-preset="street">
               <span class="preset-swatch" style="background: url('/assets/themes/street-brick-graffiti.svg') center/cover, #0b0c10; border: 1px solid #ccff00;"></span>
               <div class="preset-info">
@@ -1844,6 +1984,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=14"></script>
+  <script type="module" src="js/main.js?v=15"></script>
 </body>
 </html>

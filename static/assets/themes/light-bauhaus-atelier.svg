@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bauhaus-paper" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fbf9f4"/>
+      <stop offset="55%" stop-color="#f4f0e6"/>
+      <stop offset="100%" stop-color="#ebe5d8"/>
+    </linearGradient>
+    <pattern id="atelier-grid" width="80" height="80" patternUnits="userSpaceOnUse">
+      <path d="M 80 0 L 0 0 0 80" fill="none" stroke="#1e293b" stroke-width="0.6" opacity="0.06"/>
+    </pattern>
+  </defs>
+
+  <rect width="1920" height="1080" fill="url(#bauhaus-paper)"/>
+  <rect width="1920" height="1080" fill="url(#atelier-grid)"/>
+
+  <!-- Composition géométrique Bauhaus moderne -->
+  <g opacity="0.22">
+    <!-- Grand arc terracotta à droite -->
+    <path d="M 1520,1080 L 1520,660 A 220,220 0 0 1 1960,660 L 1960,1080 Z" fill="#dc2626"/>
+    <!-- Cercle bleu cobalt en haut à droite -->
+    <circle cx="1640" cy="250" r="150" fill="#2563eb"/>
+    <!-- Demi-cercle ocre doré -->
+    <path d="M 1340,420 A 140,140 0 0 1 1620,420 Z" fill="#eab308"/>
+    <!-- Formes architecturales en bas à gauche -->
+    <circle cx="180" cy="920" r="190" fill="#2563eb" opacity="0.65"/>
+    <rect x="60" y="640" width="140" height="240" rx="70" fill="#f59e0b" opacity="0.75"/>
+  </g>
+
+  <!-- Tracés fins d'atelier au compas -->
+  <g stroke="#0f172a" fill="none" opacity="0.11">
+    <circle cx="1640" cy="250" r="215" stroke-width="1.5" stroke-dasharray="8 8"/>
+    <circle cx="1640" cy="250" r="285" stroke-width="1"/>
+    <line x1="1280" y1="0" x2="1880" y2="1080" stroke-width="1.2"/>
+    <line x1="0" y1="860" x2="620" y2="1080" stroke-width="1.2"/>
+    <rect x="1390" y="130" width="210" height="210" stroke-width="1.2"/>
+  </g>
+</svg>
