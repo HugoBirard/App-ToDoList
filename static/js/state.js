@@ -62,7 +62,7 @@ export const state = {
   currentFilter: 'all',  // 'all', 'pending', 'completed'
   searchQuery: '',
   sortBy: localStorage.getItem('todolist_sort_by') || 'default',
-  includeSubfolderTasks: localStorage.getItem('todolist_include_subfolders') === '1',
+  includeSubfolderTasks: localStorage.getItem('todolist_include_subfolders') !== '0',
   collapsedFolders: loadSavedSet('todolist_collapsed_folders'),
   orgchartCollapsed: loadSavedSet('todolist_orgchart_collapsed'),
   orgchartOrientation: localStorage.getItem('todolist_orgchart_orientation') || 'vertical',
@@ -94,12 +94,12 @@ export function getChildFolders(parentId = null) {
 
 export function getDescendantFolderIds(folderId) {
   const result = new Set();
-  const stack = getChildFolders(folderId).map(f => f.id);
+  const stack = getChildFolders(folderId).map(f => Number(f.id));
   while (stack.length > 0) {
     const curr = stack.pop();
     if (!result.has(curr)) {
       result.add(curr);
-      getChildFolders(curr).forEach(child => stack.push(child.id));
+      getChildFolders(curr).forEach(child => stack.push(Number(child.id)));
     }
   }
   return result;
@@ -179,11 +179,12 @@ export function getCurrentViewTasks() {
   } else if (state.currentView === 'completed') {
     return state.tasks.filter(t => t.completed);
   } else if (typeof state.currentView === 'number') {
+    const viewId = Number(state.currentView);
     if (state.includeSubfolderTasks) {
-      const ids = new Set([state.currentView, ...getDescendantFolderIds(state.currentView)]);
-      return state.tasks.filter(t => ids.has(t.folder_id));
+      const ids = new Set([viewId, ...getDescendantFolderIds(viewId)]);
+      return state.tasks.filter(t => ids.has(Number(t.folder_id)));
     }
-    return state.tasks.filter(t => t.folder_id === state.currentView);
+    return state.tasks.filter(t => Number(t.folder_id) === viewId);
   }
   return state.tasks;
 }
