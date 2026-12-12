@@ -27,6 +27,9 @@ _VALID_BG_TYPES = {"default", "solid", "gradient", "preset", "image", "custom"}
 _VALID_PRIORITIES = {"low", "normal", "high", "urgent"}
 _VALID_PRESET_KEYS = {
     "pro-dark", "carbon", "midnight", "slate", "emerald", "violet",
+    "nord-dark", "dracula", "ocean-abyss", "rose-noir", "espresso", "aurora",
+    "light-porcelain", "light-paper", "light-sakura", "light-matcha",
+    "light-nordic", "light-lavender", "light-peach", "light-sand",
     "street", "techno", "cyberpunk", "y2k", "arcade", "luxury", "zen", "lava"
 }
 SENSITIVE_SETTINGS_KEYS = {"discord_webhook_url"}

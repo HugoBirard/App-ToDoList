@@ -722,11 +722,19 @@ export function markModalGeneratorSelected() {
 }
 
 export function openThemeModal() {
-  const curBg = state.mainBg || '';
-  const isCustomUserImage = curBg.includes('custom-background') || curBg.includes('data:image/') || 
-    (curBg.includes('url(') && !curBg.includes('/assets/themes/'));
+  const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+  const curBg = isLight ? (state.lightBg || '') : (state.mainBg || '');
+  const isCustomUserImage = !isLight && (
+    curBg.includes('custom-background') || curBg.includes('data:image/') ||
+    (curBg.includes('url(') && !curBg.includes('/assets/themes/'))
+  );
 
-  const matchingPresetKey = Object.keys(PRESETS).find(k => PRESETS[k] === curBg);
+  const matchingPresetKey = Object.keys(PRESETS).find(k => {
+    const p = THEME_PROFILES[k];
+    if (isLight && p && p.mode !== 'light') return false;
+    if (!isLight && p && p.mode === 'light') return false;
+    return PRESETS[k] === curBg;
+  });
 
   if (isCustomUserImage) {
     currentModalBgState = { type: 'custom-image', value: curBg, presetKey: null };
@@ -834,14 +842,26 @@ export function updateMainBgPreview() {
 export async function applyPresetTheme(presetKey) {
   const bg = PRESETS[presetKey] || DEFAULT_PRO_BG;
   const profile = THEME_PROFILES[presetKey];
+  const isLightPreset = Boolean(profile && profile.mode === 'light');
   currentModalBgState = { type: 'preset', value: bg, presetKey };
-  if (profile) {
-    applyThemeStyle(profile.styleId, profile.accent);
-    if (profile.titlebar) {
-      await applyTitlebarStyle(profile.titlebar);
+
+  if (isLightPreset) {
+    document.documentElement.setAttribute('data-theme', 'light');
+    if (profile) {
+      applyThemeStyle(profile.styleId, profile.accent, true);
     }
+    await setMainBackground(bg, { mode: 'light' });
+  } else {
+    document.documentElement.removeAttribute('data-theme');
+    if (profile) {
+      applyThemeStyle(profile.styleId, profile.accent, true);
+      if (profile.titlebar) {
+        await applyTitlebarStyle(profile.titlebar);
+      }
+    }
+    await setMainBackground(bg, { mode: 'dark' });
   }
-  await setMainBackground(bg);
+
   document.querySelectorAll('.preset-btn').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.preset === presetKey);
   });
@@ -851,19 +871,27 @@ export async function applyPresetTheme(presetKey) {
 
 export async function saveMainTheme() {
   let targetBg;
+  let targetMode = 'dark';
   if (currentModalBgState.type === 'custom-image') {
     targetBg = currentModalBgState.value || state.mainBg;
     applyThemeStyle('pro');
   } else if (currentModalBgState.type === 'preset' && currentModalBgState.presetKey) {
     targetBg = PRESETS[currentModalBgState.presetKey] || DEFAULT_PRO_BG;
     const profile = THEME_PROFILES[currentModalBgState.presetKey];
-    if (profile) applyThemeStyle(profile.styleId, profile.accent);
+    if (profile && profile.mode === 'light') {
+      targetMode = 'light';
+      document.documentElement.setAttribute('data-theme', 'light');
+      applyThemeStyle(profile.styleId, profile.accent, true);
+    } else if (profile) {
+      document.documentElement.removeAttribute('data-theme');
+      applyThemeStyle(profile.styleId, profile.accent, true);
+    }
   } else {
     targetBg = getCurrentMainBgValue();
     document.querySelectorAll('.preset-btn').forEach(btn => btn.classList.remove('active'));
   }
 
-  await setMainBackground(targetBg);
+  await setMainBackground(targetBg, { mode: targetMode });
 
   // Sauvegarder également le style de la barre de titre
   const titlebarInput = document.getElementById('main-titlebar-style');

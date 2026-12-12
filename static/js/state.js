@@ -3,18 +3,34 @@
  */
 
 export const DEFAULT_PRO_BG = 'linear-gradient(135deg, #08090c 0%, #131620 50%, #1a1e2b 100%)';
-export const DEFAULT_LIGHT_BG = 'radial-gradient(circle at 12% 10%, rgba(99, 102, 241, 0.11) 0%, transparent 45%), radial-gradient(circle at 88% 85%, rgba(14, 165, 233, 0.09) 0%, transparent 48%), linear-gradient(145deg, #f8faff 0%, #f1f5fb 52%, #e8eff8 100%)';
+export const DEFAULT_LIGHT_BG = 'linear-gradient(145deg, #f8faff 0%, #eef3fc 52%, #e4ecfa 100%)';
 
 export const PRESETS = {
-  // Essentiels Pro & Épurés (Classiques conservés)
+  // Thèmes Clairs & Lumineux
+  'light-porcelain': 'linear-gradient(145deg, #f8faff 0%, #eef3fc 52%, #e4ecfa 100%)',
+  'light-paper': 'linear-gradient(145deg, #fdfbf7 0%, #f6efe4 52%, #ede3d3 100%)',
+  'light-sakura': 'linear-gradient(145deg, #fff8fa 0%, #fcebf2 52%, #f8dce8 100%)',
+  'light-matcha': 'linear-gradient(145deg, #f5fbf7 0%, #e8f5ec 52%, #d8ede0 100%)',
+  'light-nordic': 'linear-gradient(145deg, #f4f9fd 0%, #e6f2fa 52%, #d6e8f6 100%)',
+  'light-lavender': 'linear-gradient(145deg, #faf7ff 0%, #f1eafd 52%, #e6dcfb 100%)',
+  'light-peach': 'linear-gradient(145deg, #fffaf5 0%, #feefe3 52%, #fce2cf 100%)',
+  'light-sand': 'linear-gradient(145deg, #fafafa 0%, #f2f2f0 52%, #e7e6e2 100%)',
+
+  // Essentiels Sombres Pro & Nouvelles Ambiances Sombres
   'pro-dark': 'linear-gradient(135deg, #08090c 0%, #131620 50%, #1a1e2b 100%)',
   'carbon': 'linear-gradient(135deg, #050505 0%, #141414 50%, #1f1f1f 100%)',
   'midnight': 'linear-gradient(135deg, #070c18 0%, #0f1629 50%, #17213d 100%)',
   'slate': 'linear-gradient(135deg, #0f172a 0%, #172136 50%, #1e293b 100%)',
   'emerald': 'linear-gradient(135deg, #05140e 0%, #0a2017 50%, #102d21 100%)',
   'violet': 'linear-gradient(135deg, #11081c 0%, #190e29 50%, #25143a 100%)',
+  'nord-dark': 'linear-gradient(135deg, #1b2230 0%, #242e40 50%, #2e3a50 100%)',
+  'dracula': 'linear-gradient(135deg, #191a24 0%, #232536 50%, #2c2842 100%)',
+  'ocean-abyss': 'linear-gradient(135deg, #04121d 0%, #082336 50%, #0c354f 100%)',
+  'rose-noir': 'linear-gradient(135deg, #160911 0%, #260f1d 50%, #361428 100%)',
+  'espresso': 'linear-gradient(135deg, #140f0c 0%, #221914 50%, #30231b 100%)',
+  'aurora': 'linear-gradient(135deg, #06141b 0%, #0d2433 48%, #151b38 100%)',
 
-  // Nouveaux Univers Artistiques & Subcultures Immersifs (Textures et décors complets)
+  // Univers Artistiques & Subcultures Immersifs (Textures et décors complets)
   'street': 'url("/assets/themes/street-brick-graffiti.svg") center / cover no-repeat fixed #0b0c10',
   'techno': 'url("/assets/themes/techno-concrete-laser.svg") center / cover no-repeat fixed #030304',
   'cyberpunk': 'url("/assets/themes/cyberpunk-netrunner-hack.svg") center / cover no-repeat fixed #05010a',
@@ -26,20 +42,39 @@ export const PRESETS = {
 };
 
 export const THEME_PROFILES = {
-  'pro-dark': { styleId: 'pro', accent: '#6366f1', titlebar: 'transparent' },
-  'carbon': { styleId: 'carbon', accent: '#9ca3af', titlebar: 'match-bg' },
-  'midnight': { styleId: 'midnight', accent: '#3b82f6', titlebar: 'transparent' },
-  'slate': { styleId: 'slate', accent: '#38bdf8', titlebar: 'glass' },
-  'emerald': { styleId: 'emerald', accent: '#10b981', titlebar: 'transparent' },
-  'violet': { styleId: 'violet', accent: '#a855f7', titlebar: 'transparent' },
-  'street': { styleId: 'street', accent: '#ccff00', titlebar: 'street' },
-  'techno': { styleId: 'techno', accent: '#ffffff', titlebar: 'techno' },
-  'cyberpunk': { styleId: 'cyberpunk', accent: '#ff007f', titlebar: 'cyberpunk' },
-  'y2k': { styleId: 'y2k', accent: '#e879f9', titlebar: 'y2k' },
-  'arcade': { styleId: 'arcade', accent: '#f43f5e', titlebar: 'arcade' },
-  'luxury': { styleId: 'luxury', accent: '#f59e0b', titlebar: 'luxury' },
-  'zen': { styleId: 'zen', accent: '#34d399', titlebar: 'zen' },
-  'lava': { styleId: 'lava', accent: '#ff5500', titlebar: 'lava' }
+  // Profils Clairs
+  'light-porcelain': { mode: 'light', styleId: 'light-porcelain', accent: '#4f46e5', accentHover: '#4338ca', titlebar: 'transparent', metaColor: '#f4f7fc' },
+  'light-paper': { mode: 'light', styleId: 'light-paper', accent: '#b45309', accentHover: '#92400e', titlebar: 'transparent', metaColor: '#faf5ec' },
+  'light-sakura': { mode: 'light', styleId: 'light-sakura', accent: '#db2777', accentHover: '#be185d', titlebar: 'transparent', metaColor: '#fdf2f6' },
+  'light-matcha': { mode: 'light', styleId: 'light-matcha', accent: '#059669', accentHover: '#047857', titlebar: 'transparent', metaColor: '#eef8f1' },
+  'light-nordic': { mode: 'light', styleId: 'light-nordic', accent: '#0284c7', accentHover: '#0369a1', titlebar: 'transparent', metaColor: '#edf5fb' },
+  'light-lavender': { mode: 'light', styleId: 'light-lavender', accent: '#7c3aed', accentHover: '#6d28d9', titlebar: 'transparent', metaColor: '#f4effe' },
+  'light-peach': { mode: 'light', styleId: 'light-peach', accent: '#ea580c', accentHover: '#c2410c', titlebar: 'transparent', metaColor: '#fef3e9' },
+  'light-sand': { mode: 'light', styleId: 'light-sand', accent: '#27272a', accentHover: '#18181b', titlebar: 'transparent', metaColor: '#f5f5f4' },
+
+  // Profils Sombres Pro & Ambiances
+  'pro-dark': { mode: 'dark', styleId: 'pro', accent: '#6366f1', accentHover: '#4f46e5', titlebar: 'transparent', metaColor: '#08090c' },
+  'carbon': { mode: 'dark', styleId: 'carbon', accent: '#9ca3af', accentHover: '#6b7280', titlebar: 'match-bg', metaColor: '#050505' },
+  'midnight': { mode: 'dark', styleId: 'midnight', accent: '#3b82f6', accentHover: '#2563eb', titlebar: 'transparent', metaColor: '#070c18' },
+  'slate': { mode: 'dark', styleId: 'slate', accent: '#38bdf8', accentHover: '#0284c7', titlebar: 'glass', metaColor: '#0f172a' },
+  'emerald': { mode: 'dark', styleId: 'emerald', accent: '#10b981', accentHover: '#059669', titlebar: 'transparent', metaColor: '#05140e' },
+  'violet': { mode: 'dark', styleId: 'violet', accent: '#a855f7', accentHover: '#9333ea', titlebar: 'transparent', metaColor: '#11081c' },
+  'nord-dark': { mode: 'dark', styleId: 'nord-dark', accent: '#88c0d0', accentHover: '#5e81ac', titlebar: 'match-bg', metaColor: '#1b2230' },
+  'dracula': { mode: 'dark', styleId: 'dracula', accent: '#bd93f9', accentHover: '#9f6ef5', titlebar: 'match-bg', metaColor: '#191a24' },
+  'ocean-abyss': { mode: 'dark', styleId: 'ocean-abyss', accent: '#06b6d4', accentHover: '#0891b2', titlebar: 'match-bg', metaColor: '#04121d' },
+  'rose-noir': { mode: 'dark', styleId: 'rose-noir', accent: '#f43f5e', accentHover: '#e11d48', titlebar: 'match-bg', metaColor: '#160911' },
+  'espresso': { mode: 'dark', styleId: 'espresso', accent: '#f59e0b', accentHover: '#d97706', titlebar: 'match-bg', metaColor: '#140f0c' },
+  'aurora': { mode: 'dark', styleId: 'aurora', accent: '#2dd4bf', accentHover: '#14b8a6', titlebar: 'glass', metaColor: '#06141b' },
+
+  // Profils Artistiques
+  'street': { mode: 'dark', styleId: 'street', accent: '#ccff00', titlebar: 'street', metaColor: '#0b0c10' },
+  'techno': { mode: 'dark', styleId: 'techno', accent: '#ffffff', titlebar: 'techno', metaColor: '#030304' },
+  'cyberpunk': { mode: 'dark', styleId: 'cyberpunk', accent: '#ff007f', titlebar: 'cyberpunk', metaColor: '#05010a' },
+  'y2k': { mode: 'dark', styleId: 'y2k', accent: '#e879f9', titlebar: 'y2k', metaColor: '#131525' },
+  'arcade': { mode: 'dark', styleId: 'arcade', accent: '#f43f5e', titlebar: 'arcade', metaColor: '#180524' },
+  'luxury': { mode: 'dark', styleId: 'luxury', accent: '#f59e0b', titlebar: 'luxury', metaColor: '#0b0a0c' },
+  'zen': { mode: 'dark', styleId: 'zen', accent: '#34d399', titlebar: 'zen', metaColor: '#05130f' },
+  'lava': { mode: 'dark', styleId: 'lava', accent: '#ff5500', titlebar: 'lava', metaColor: '#18020a' }
 };
 
 function loadSavedSet(key) {
@@ -58,6 +93,7 @@ export const state = {
   tasks: [],
   settings: {},
   mainBg: DEFAULT_PRO_BG,
+  lightBg: localStorage.getItem('todolist_light_bg') || DEFAULT_LIGHT_BG,
   currentView: 'all',    // 'all', 'pending', 'completed', 'orgchart', ou folderId (int)
   currentFilter: 'all',  // 'all', 'pending', 'completed'
   searchQuery: '',

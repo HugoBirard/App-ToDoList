@@ -7,7 +7,7 @@
   <meta name="application-name" content="ToDoList">
   <meta name="theme-color" content="#08090c">
   <link rel="icon" type="image/png" href="assets/icon.png">
-  <link rel="stylesheet" href="css/style.css?v=13">
+  <link rel="stylesheet" href="css/style.css?v=14">
 </head>
 <body>
   <!-- Calques d'arrière-plan en fondu croisé continu (zéro flash blanc) -->
@@ -811,7 +811,167 @@
         <div class="theme-modal-body">
         <!-- ONGLET 1 : APPARENCE & FOND -->
         <div id="tab-pane-appearance" class="tab-pane active">
-        <!-- Nouveaux Univers Artistiques & Subcultures -->
+        <!-- Thèmes Clairs & Lumineux -->
+        <div class="form-group">
+          <label>Thèmes Clairs &amp; Lumineux</label>
+          <span class="sub-label">Palettes claires douces pour les yeux, avec accents harmonisés et cartes contrastées :</span>
+          <div class="preset-theme-grid" style="margin-top: 8px;">
+            <button type="button" class="preset-btn preset-btn-light" data-preset="light-porcelain">
+              <span class="preset-swatch" style="background: linear-gradient(145deg, #f8faff 0%, #e4ecfa 100%); border: 1px solid #4f46e5;"></span>
+              <div class="preset-info">
+                <span class="preset-title">Porcelaine Indigo</span>
+                <span class="preset-tag light-tag-indigo">Clair Défaut</span>
+              </div>
+            </button>
+            <button type="button" class="preset-btn preset-btn-light" data-preset="light-paper">
+              <span class="preset-swatch" style="background: linear-gradient(145deg, #fdfbf7 0%, #ede3d3 100%); border: 1px solid #b45309;"></span>
+              <div class="preset-info">
+                <span class="preset-title">Papier Ivoire &amp; Café</span>
+                <span class="preset-tag light-tag-amber">Chaleureux &amp; Doux</span>
+              </div>
+            </button>
+            <button type="button" class="preset-btn preset-btn-light" data-preset="light-sakura">
+              <span class="preset-swatch" style="background: linear-gradient(145deg, #fff8fa 0%, #f8dce8 100%); border: 1px solid #db2777;"></span>
+              <div class="preset-info">
+                <span class="preset-title">Sakura &amp; Rose Poudré</span>
+                <span class="preset-tag light-tag-pink">Fleur de Cerisier</span>
+              </div>
+            </button>
+            <button type="button" class="preset-btn preset-btn-light" data-preset="light-matcha">
+              <span class="preset-swatch" style="background: linear-gradient(145deg, #f5fbf7 0%, #d8ede0 100%); border: 1px solid #059669;"></span>
+              <div class="preset-info">
+                <span class="preset-title">Matcha &amp; Sauge Zen</span>
+                <span class="preset-tag light-tag-green">Nature &amp; Calme</span>
+              </div>
+            </button>
+            <button type="button" class="preset-btn preset-btn-light" data-preset="light-nordic">
+              <span class="preset-swatch" style="background: linear-gradient(145deg, #f4f9fd 0%, #d6e8f6 100%); border: 1px solid #0284c7;"></span>
+              <div class="preset-info">
+                <span class="preset-title">Glacier Nordique</span>
+                <span class="preset-tag light-tag-sky">Frais &amp; Cristallin</span>
+              </div>
+            </button>
+            <button type="button" class="preset-btn preset-btn-light" data-preset="light-lavender">
+              <span class="preset-swatch" style="background: linear-gradient(145deg, #faf7ff 0%, #e6dcfb 100%); border: 1px solid #7c3aed;"></span>
+              <div class="preset-info">
+                <span class="preset-title">Lavande &amp; Brume Lilas</span>
+                <span class="preset-tag light-tag-violet">Pastel Apaisant</span>
+              </div>
+            </button>
+            <button type="button" class="preset-btn preset-btn-light" data-preset="light-peach">
+              <span class="preset-swatch" style="background: linear-gradient(145deg, #fffaf5 0%, #fce2cf 100%); border: 1px solid #ea580c;"></span>
+              <div class="preset-info">
+                <span class="preset-title">Aube Abricot &amp; Soleil</span>
+                <span class="preset-tag light-tag-orange">Lumière Matinale</span>
+              </div>
+            </button>
+            <button type="button" class="preset-btn preset-btn-light" data-preset="light-sand">
+              <span class="preset-swatch" style="background: linear-gradient(145deg, #fafafa 0%, #e7e6e2 100%); border: 1px solid #52525b;"></span>
+              <div class="preset-info">
+                <span class="preset-title">Sable Minimaliste</span>
+                <span class="preset-tag light-tag-neutral">Studio Monochrome</span>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <hr class="separator">
+
+        <!-- Thèmes Sombres Pro & Ambiances -->
+        <div class="form-group">
+          <label>Thèmes Sombres Pro &amp; Ambiances</label>
+          <span class="sub-label">Nuances sombres élégantes, confortables et sans fatigue visuelle :</span>
+          <div class="preset-theme-grid" style="margin-top: 8px;">
+            <button type="button" class="preset-btn active" data-preset="pro-dark">
+              <span class="preset-swatch" style="background: linear-gradient(135deg, #090a0d 0%, #1a1d27 100%); border: 1px solid #6366f1;"></span>
+              <div class="preset-info">
+                <span class="preset-title">Noir &amp; Gris Pro</span>
+                <span class="preset-tag dark-tag-indigo">Défaut Sombre</span>
+              </div>
+            </button>
+            <button type="button" class="preset-btn" data-preset="nord-dark">
+              <span class="preset-swatch" style="background: linear-gradient(135deg, #1b2230 0%, #2e3a50 100%); border: 1px solid #88c0d0;"></span>
+              <div class="preset-info">
+                <span class="preset-title">Nord Arctique</span>
+                <span class="preset-tag dark-tag-nord">Bleu Givre</span>
+              </div>
+            </button>
+            <button type="button" class="preset-btn" data-preset="dracula">
+              <span class="preset-swatch" style="background: linear-gradient(135deg, #191a24 0%, #2c2842 100%); border: 1px solid #bd93f9;"></span>
+              <div class="preset-info">
+                <span class="preset-title">Dracula Nuit</span>
+                <span class="preset-tag dark-tag-dracula">Violet Dev</span>
+              </div>
+            </button>
+            <button type="button" class="preset-btn" data-preset="ocean-abyss">
+              <span class="preset-swatch" style="background: linear-gradient(135deg, #04121d 0%, #0c354f 100%); border: 1px solid #06b6d4;"></span>
+              <div class="preset-info">
+                <span class="preset-title">Abysses Océan</span>
+                <span class="preset-tag dark-tag-cyan">Cyan Profond</span>
+              </div>
+            </button>
+            <button type="button" class="preset-btn" data-preset="rose-noir">
+              <span class="preset-swatch" style="background: linear-gradient(135deg, #160911 0%, #361428 100%); border: 1px solid #f43f5e;"></span>
+              <div class="preset-info">
+                <span class="preset-title">Velours Bordeaux</span>
+                <span class="preset-tag dark-tag-rose">Rose Framboise</span>
+              </div>
+            </button>
+            <button type="button" class="preset-btn" data-preset="espresso">
+              <span class="preset-swatch" style="background: linear-gradient(135deg, #140f0c 0%, #30231b 100%); border: 1px solid #f59e0b;"></span>
+              <div class="preset-info">
+                <span class="preset-title">Espresso &amp; Cuivre</span>
+                <span class="preset-tag dark-tag-amber">Ambre Chaleureux</span>
+              </div>
+            </button>
+            <button type="button" class="preset-btn" data-preset="aurora">
+              <span class="preset-swatch" style="background: linear-gradient(135deg, #06141b 0%, #151b38 100%); border: 1px solid #2dd4bf;"></span>
+              <div class="preset-info">
+                <span class="preset-title">Aurore Boréale</span>
+                <span class="preset-tag dark-tag-teal">Turquoise &amp; Nuit</span>
+              </div>
+            </button>
+            <button type="button" class="preset-btn" data-preset="carbon">
+              <span class="preset-swatch" style="background: linear-gradient(135deg, #050505 0%, #1c1c1c 100%);"></span>
+              <div class="preset-info">
+                <span class="preset-title">Carbone Pur</span>
+                <span class="preset-tag dark-tag-neutral">OLED Minimal</span>
+              </div>
+            </button>
+            <button type="button" class="preset-btn" data-preset="midnight">
+              <span class="preset-swatch" style="background: linear-gradient(135deg, #070c18 0%, #131c33 100%);"></span>
+              <div class="preset-info">
+                <span class="preset-title">Nébuleuse Nuit</span>
+                <span class="preset-tag dark-tag-blue">Bleu Nuit</span>
+              </div>
+            </button>
+            <button type="button" class="preset-btn" data-preset="slate">
+              <span class="preset-swatch" style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);"></span>
+              <div class="preset-info">
+                <span class="preset-title">Ardoise Bleutée</span>
+                <span class="preset-tag dark-tag-cyan">Moderne</span>
+              </div>
+            </button>
+            <button type="button" class="preset-btn" data-preset="emerald">
+              <span class="preset-swatch" style="background: linear-gradient(135deg, #05140e 0%, #102d21 100%);"></span>
+              <div class="preset-info">
+                <span class="preset-title">Émeraude Sombre</span>
+                <span class="preset-tag dark-tag-teal">Forêt Nuit</span>
+              </div>
+            </button>
+            <button type="button" class="preset-btn" data-preset="violet">
+              <span class="preset-swatch" style="background: linear-gradient(135deg, #11081c 0%, #221235 100%);"></span>
+              <div class="preset-info">
+                <span class="preset-title">Améthyste Sombre</span>
+                <span class="preset-tag dark-tag-dracula">Pourpre</span>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <hr class="separator">
+
+        <!-- Univers Artistiques & Subcultures -->
         <div class="form-group">
           <label>Univers Artistiques &amp; Subcultures (Design Créatif)</label>
           <span class="sub-label">Des identités visuelles complètes inspirées des mouvements underground, streetwear, cyberpunk et rétro-futuristes :</span>
@@ -871,40 +1031,6 @@
                 <span class="preset-title">Lampe à Lave Magma</span>
                 <span class="preset-tag" style="color: #ff5500; background: rgba(255,85,0,0.14);">Psychédélique 70s</span>
               </div>
-            </button>
-          </div>
-        </div>
-
-        <hr class="separator">
-
-        <!-- Thèmes Pro Prédéfinis (Classiques conservés) -->
-        <div class="form-group">
-          <label>Essentiels Pro &amp; Épurés</label>
-          <span class="sub-label">Nuances professionnelles sobres et polyvalentes :</span>
-          <div class="preset-theme-grid" style="margin-top: 8px;">
-            <button type="button" class="preset-btn active" data-preset="pro-dark">
-              <span class="preset-swatch" style="background: linear-gradient(135deg, #090a0d 0%, #1a1d27 100%);"></span>
-              <span class="preset-title">Noir &amp; Gris Pro (Défaut)</span>
-            </button>
-            <button type="button" class="preset-btn" data-preset="carbon">
-              <span class="preset-swatch" style="background: linear-gradient(135deg, #050505 0%, #1c1c1c 100%);"></span>
-              <span class="preset-title">Carbone Pur</span>
-            </button>
-            <button type="button" class="preset-btn" data-preset="midnight">
-              <span class="preset-swatch" style="background: linear-gradient(135deg, #070c18 0%, #131c33 100%);"></span>
-              <span class="preset-title">Nébuleuse Nuit</span>
-            </button>
-            <button type="button" class="preset-btn" data-preset="slate">
-              <span class="preset-swatch" style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);"></span>
-              <span class="preset-title">Ardoise Bleutée</span>
-            </button>
-            <button type="button" class="preset-btn" data-preset="emerald">
-              <span class="preset-swatch" style="background: linear-gradient(135deg, #05140e 0%, #102d21 100%);"></span>
-              <span class="preset-title">Émeraude Sombre</span>
-            </button>
-            <button type="button" class="preset-btn" data-preset="violet">
-              <span class="preset-swatch" style="background: linear-gradient(135deg, #11081c 0%, #221235 100%);"></span>
-              <span class="preset-title">Améthyste Sombre</span>
             </button>
           </div>
         </div>
@@ -1718,6 +1844,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=13"></script>
+  <script type="module" src="js/main.js?v=14"></script>
 </body>
 </html>
