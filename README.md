@@ -253,14 +253,7 @@ L'application propose deux manières complémentaires de suivre vos tâches, ave
   - **Fond individuel par dossier** pour distinguer immédiatement chaque projet.
 - **Barres de titre système GTK4 CSD natives** : 14 styles de barres supérieures interchangeables en 1 clic dans l'application ou en argument CLI (`--titlebar street`, `cyberpunk`, `lava`, `techno`, `y2k`, `arcade`, `luxury`, `zen`, `transparent`, `match-bg`, `glass`, `neon`, `minimal`, `classic`).
 
-### 6. ☕ Bouton Pause Café & Anti-Procrastination
-- Bouton interactif dédié dans la barre supérieure de l'application.
-- Déclenche un **carillon audio harmonieux** synthétisé nativement via l'API Web Audio (aucun fichier son externe lourd requis).
-- Génère une **pluie animée d'émojis flottants** (☕, 🥐, ✨, 🍪, 🍩, 🍫) sur tout l'écran.
-- Affiche une modale contenant une **punchline aléatoire humoristique** et un compteur de tasses dégustées.
-- Fonctionnalité testée et validée pour prouver le bon fonctionnement du système de mise à jour en 1 clic.
-
-### 7. 🌐 Synchronisation Multi-PC & Partage Cloud
+### 6. 🌐 Synchronisation Multi-PC & Partage Cloud
 - **Partagez facilement vos listes entre plusieurs PC** en sélectionnant un dossier synchronisé (Nextcloud, Dropbox, Syncthing, Google Drive ou partage réseau SMB/NFS).
 - Configuration dans **Options & Paramètres > Liaison PC & Synchro** :
   - **Connecter** une base partagée existante (pour le second PC).
@@ -395,15 +388,15 @@ App-ToDoList/
 │   │   ├── theme.js               # Moteur de génération des dégradés et couleurs
 │   │   ├── main.js                # Point d'entrée frontend et liaisons d'événements
 │   │   └── components/
-│   │       ├── coffee.js          # Pause Café anti-procrastination (pluie d'émojis, carillon Web Audio)
 │   │       ├── colorpicker.js     # Sélecteur de couleur intégré popover
 │   │       ├── discord.js         # Interface et configuration des notifications Discord
 │   │       ├── dropdowns.js       # Composant de listes déroulantes stylisées
-│   │       ├── folders.js         # Gestion des dossiers, compteurs et resets
+│   │       ├── folders.js         # Gestion des dossiers imbriqués, compteurs et resets
 │   │       ├── modals.js          # Fenêtres modales (Création dossier, Thèmes & Styles de barre de titre)
+│   │       ├── orgchart.js        # Organigramme interactif des dossiers (vertical/horizontal, zoom, drag & drop)
 │   │       ├── server.js          # Gestion du client serveur distant et affichage des IP LAN
 │   │       ├── sync.js            # Gestion de la synchronisation Multi-PC & onglets
-│   │       ├── tasks.js           # Rendu des tâches, barres de progression, inline edit
+│   │       ├── tasks.js           # Rendu des tâches, barres de progression, édition complète
 │   │       └── updater.js         # Gestionnaire de mise à jour in-app en 1 clic
 │   └── assets/
 │       ├── icon.png               # Icône PNG 256x256 pour le système
