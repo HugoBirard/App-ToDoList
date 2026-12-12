@@ -497,7 +497,7 @@ export function selectOrgChartView() {
   renderCounters();
   updateHeaderWeeklyState();
   renderFolderBreadcrumb();
-  renderOrgChart();
+  renderOrgChart(true);
 }
 
 export function selectQuickView(viewName) {

@@ -3942,31 +3942,47 @@ select option, optgroup {
 .orgchart-viewport {
   position: relative;
   flex: 1;
-  min-height: 500px;
-  overflow: auto;
+  min-height: 520px;
+  height: calc(100vh - 245px);
+  overflow: hidden;
   border-radius: var(--radius-lg);
   border: 1px solid var(--border);
   background-color: var(--bg-primary);
   background-image:
-    radial-gradient(circle, rgba(148, 163, 184, 0.18) 1px, transparent 1px);
+    radial-gradient(circle, rgba(148, 163, 184, 0.22) 1px, transparent 1px);
   background-size: 22px 22px;
   cursor: grab;
-  padding: 36px 28px;
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
+  padding: 0;
+  display: block;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  contain: layout paint;
 }
 
-.orgchart-viewport.panning {
+.orgchart-viewport.panning,
+.orgchart-viewport.space-pan {
   cursor: grabbing;
-  user-select: none;
+}
+
+.orgchart-viewport.space-pan .org-node-card {
+  cursor: grabbing;
 }
 
 .orgchart-stage {
-  transform-origin: top center;
-  transition: transform 0.08s ease-out;
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  transition: none;
+  will-change: transform;
   display: inline-block;
-  min-width: min-content;
+  width: max-content;
+  padding: 28px;
+}
+
+.orgchart-stage.smooth-transform {
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .org-tree ul {
@@ -3980,7 +3996,7 @@ select option, optgroup {
   justify-content: center;
   padding-top: 26px;
   position: relative;
-  gap: 18px;
+  gap: 0;
 }
 
 .org-tree.vertical ul.org-tree-children::before {
@@ -3998,7 +4014,7 @@ select option, optgroup {
   flex-direction: column;
   align-items: center;
   position: relative;
-  padding: 24px 6px 0 6px;
+  padding: 24px 10px 0 10px;
 }
 
 .org-tree.vertical li.org-root-item {
@@ -4117,21 +4133,20 @@ select option, optgroup {
 .org-node-card {
   position: relative;
   width: 230px;
-  background: var(--bg-secondary);
+  background: #141926;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: 12px 13px;
-  box-shadow: var(--shadow);
-  backdrop-filter: blur(14px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
   cursor: pointer;
-  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+  transition: box-shadow 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
   overflow: visible;
 }
 
 .org-node-card:hover {
-  transform: translateY(-3px);
+  transform: translateY(-2px);
   border-color: var(--node-accent, var(--accent));
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.32);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.36);
 }
 
 .org-node-card.dragging {

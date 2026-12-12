@@ -1,6 +1,7 @@
 /**
  * Composant Organigramme interactif pour visualiser et organiser
  * la hiérarchie des dossiers et sous-dossiers.
+ * Moteur canvas fluide (Pointer Events + rAF + zoom centré sur le pointeur).
  */
 
 import {
@@ -21,31 +22,155 @@ let zoomLevel = 1;
 let panX = 0;
 let panY = 0;
 let isPanning = false;
+let activePointerId = null;
 let panStartX = 0;
 let panStartY = 0;
+let spacePressed = false;
 let draggedOrgFolderId = null;
+let lastDragEndAt = 0;
+let rafId = null;
+let smoothTimer = null;
+let hasInitializedView = false;
 
-function applyCanvasTransform() {
+function clampPan(nextX, nextY) {
+  const viewport = document.getElementById('orgchart-viewport');
+  const stage = document.getElementById('orgchart-stage');
+  if (!viewport || !stage) return { x: nextX, y: nextY };
+
+  const vw = viewport.clientWidth || 800;
+  const vh = viewport.clientHeight || 500;
+  const sw = (stage.offsetWidth || 300) * zoomLevel;
+  const sh = (stage.offsetHeight || 200) * zoomLevel;
+  const margin = 120;
+
+  const minX = margin - sw;
+  const maxX = vw - margin;
+  const minY = margin - sh;
+  const maxY = vh - margin;
+
+  return {
+    x: Math.min(maxX, Math.max(minX, nextX)),
+    y: Math.min(maxY, Math.max(minY, nextY))
+  };
+}
+
+function applyCanvasTransform(smooth = false) {
+  const viewport = document.getElementById('orgchart-viewport');
   const stage = document.getElementById('orgchart-stage');
   const zoomLabel = document.getElementById('orgchart-zoom-label');
+
   if (stage) {
-    stage.style.transform = `translate(${panX}px, ${panY}px) scale(${zoomLevel})`;
+    if (smooth) {
+      stage.classList.add('smooth-transform');
+      if (smoothTimer) clearTimeout(smoothTimer);
+      smoothTimer = setTimeout(() => {
+        stage.classList.remove('smooth-transform');
+      }, 200);
+    } else {
+      stage.classList.remove('smooth-transform');
+    }
+    stage.style.transform = `translate3d(${Math.round(panX)}px, ${Math.round(panY)}px, 0) scale(${zoomLevel})`;
   }
+
+  if (viewport) {
+    const gridStep = Math.max(12, Math.round(22 * zoomLevel));
+    viewport.style.backgroundSize = `${gridStep}px ${gridStep}px`;
+    viewport.style.backgroundPosition = `${Math.round(panX)}px ${Math.round(panY)}px`;
+  }
+
   if (zoomLabel) {
     zoomLabel.textContent = `${Math.round(zoomLevel * 100)}%`;
   }
 }
 
-export function resetOrgChartViewport() {
-  zoomLevel = 1;
-  panX = 0;
-  panY = 0;
-  applyCanvasTransform();
+function scheduleCanvasTransform() {
+  if (rafId !== null) return;
+  rafId = requestAnimationFrame(() => {
+    rafId = null;
+    applyCanvasTransform(false);
+  });
+}
+
+function zoomAtClientPoint(nextZoom, clientX = null, clientY = null, smooth = false) {
+  const viewport = document.getElementById('orgchart-viewport');
+  const clampedZoom = Math.min(1.6, Math.max(0.4, Number(nextZoom.toFixed(2))));
+  if (!viewport) {
+    zoomLevel = clampedZoom;
+    applyCanvasTransform(smooth);
+    return;
+  }
+
+  const rect = viewport.getBoundingClientRect();
+  const anchorX = clientX !== null ? (clientX - rect.left) : (rect.width / 2);
+  const anchorY = clientY !== null ? (clientY - rect.top) : (rect.height / 2);
+
+  const worldX = (anchorX - panX) / zoomLevel;
+  const worldY = (anchorY - panY) / zoomLevel;
+
+  zoomLevel = clampedZoom;
+  const clamped = clampPan(anchorX - worldX * zoomLevel, anchorY - worldY * zoomLevel);
+  panX = clamped.x;
+  panY = clamped.y;
+  applyCanvasTransform(smooth);
+}
+
+export function resetOrgChartViewport(smooth = false) {
+  const viewport = document.getElementById('orgchart-viewport');
+  const stage = document.getElementById('orgchart-stage');
+  if (!viewport || !stage) {
+    zoomLevel = 1;
+    panX = 0;
+    panY = 0;
+    applyCanvasTransform(smooth);
+    return;
+  }
+
+  const vw = viewport.clientWidth;
+  const vh = viewport.clientHeight;
+  const sw = stage.offsetWidth;
+  const sh = stage.offsetHeight;
+
+  if (!vw || !vh || !sw || !sh) {
+    zoomLevel = 1;
+    panX = 32;
+    panY = 32;
+    applyCanvasTransform(false);
+    return;
+  }
+
+  const paddingX = 64;
+  const paddingY = 64;
+  const fitScale = Math.min(
+    1,
+    (vw - paddingX) / sw,
+    (vh - paddingY) / sh
+  );
+  zoomLevel = Math.min(1, Math.max(0.45, Number(fitScale.toFixed(2))));
+
+  const scaledW = sw * zoomLevel;
+  const scaledH = sh * zoomLevel;
+  panX = Math.round((vw - scaledW) / 2);
+  panY = scaledH < vh - 64 ? Math.round((vh - scaledH) / 2) : 32;
+  hasInitializedView = true;
+  applyCanvasTransform(smooth);
 }
 
 export function setOrgChartZoom(nextZoom) {
-  zoomLevel = Math.min(1.6, Math.max(0.45, Number(nextZoom.toFixed(2))));
-  applyCanvasTransform();
+  zoomAtClientPoint(nextZoom, null, null, true);
+}
+
+function stopPanning(viewport) {
+  if (!isPanning) return;
+  if (viewport && activePointerId !== null && viewport.hasPointerCapture?.(activePointerId)) {
+    try {
+      viewport.releasePointerCapture(activePointerId);
+    } catch {
+      // ignore release errors
+    }
+  }
+  isPanning = false;
+  activePointerId = null;
+  viewport?.classList.remove('panning');
 }
 
 export function initOrgChartUI() {
@@ -79,7 +204,7 @@ export function initOrgChartUI() {
       state.orgchartOrientation = 'vertical';
       localStorage.setItem('todolist_orgchart_orientation', 'vertical');
       syncOrientationButtons();
-      resetOrgChartViewport();
+      requestAnimationFrame(() => resetOrgChartViewport(true));
     });
   }
 
@@ -88,19 +213,20 @@ export function initOrgChartUI() {
       state.orgchartOrientation = 'horizontal';
       localStorage.setItem('todolist_orgchart_orientation', 'horizontal');
       syncOrientationButtons();
-      resetOrgChartViewport();
+      requestAnimationFrame(() => resetOrgChartViewport(true));
     });
   }
 
   if (zoomInBtn) zoomInBtn.addEventListener('click', () => setOrgChartZoom(zoomLevel + 0.12));
   if (zoomOutBtn) zoomOutBtn.addEventListener('click', () => setOrgChartZoom(zoomLevel - 0.12));
-  if (zoomResetBtn) zoomResetBtn.addEventListener('click', resetOrgChartViewport);
+  if (zoomResetBtn) zoomResetBtn.addEventListener('click', () => resetOrgChartViewport(true));
 
   if (expandAllBtn) {
     expandAllBtn.addEventListener('click', () => {
       state.orgchartCollapsed.clear();
       saveOrgchartCollapsed();
       renderOrgChart();
+      requestAnimationFrame(() => resetOrgChartViewport(true));
     });
   }
 
@@ -113,37 +239,86 @@ export function initOrgChartUI() {
       });
       saveOrgchartCollapsed();
       renderOrgChart();
+      requestAnimationFrame(() => resetOrgChartViewport(true));
     });
   }
 
+  // Espace maintenu pour déplacer la vue même au-dessus des cartes
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' && state.currentView === 'orgchart') {
+      const tag = (document.activeElement?.tagName || '').toLowerCase();
+      if (tag !== 'input' && tag !== 'textarea' && tag !== 'select') {
+        spacePressed = true;
+        viewport?.classList.add('space-pan');
+      }
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'Space') {
+      spacePressed = false;
+      viewport?.classList.remove('space-pan');
+    }
+  });
+
+  window.addEventListener('blur', () => {
+    spacePressed = false;
+    viewport?.classList.remove('space-pan');
+    stopPanning(viewport);
+  });
+
   if (viewport) {
-    viewport.addEventListener('mousedown', (e) => {
-      if (e.button !== 0) return;
-      if (e.target.closest('.org-node-card') || e.target.closest('button')) return;
+    viewport.addEventListener('pointerdown', (e) => {
+      const isMiddle = e.button === 1;
+      const isLeft = e.button === 0;
+      if (!isLeft && !isMiddle) return;
+
+      const onInteractive = Boolean(e.target.closest('.org-node-card') || e.target.closest('button'));
+      if (onInteractive && !isMiddle && !spacePressed) return;
+
+      e.preventDefault();
       isPanning = true;
+      activePointerId = e.pointerId;
       panStartX = e.clientX - panX;
       panStartY = e.clientY - panY;
       viewport.classList.add('panning');
+      try {
+        viewport.setPointerCapture(e.pointerId);
+      } catch {
+        // fallback if capture unsupported
+      }
     });
 
-    window.addEventListener('mousemove', (e) => {
-      if (!isPanning) return;
-      panX = e.clientX - panStartX;
-      panY = e.clientY - panStartY;
-      applyCanvasTransform();
+    viewport.addEventListener('pointermove', (e) => {
+      if (!isPanning || (activePointerId !== null && e.pointerId !== activePointerId)) return;
+      const clamped = clampPan(e.clientX - panStartX, e.clientY - panStartY);
+      panX = clamped.x;
+      panY = clamped.y;
+      scheduleCanvasTransform();
     });
 
-    window.addEventListener('mouseup', () => {
-      if (!isPanning) return;
-      isPanning = false;
-      viewport.classList.remove('panning');
+    viewport.addEventListener('pointerup', (e) => {
+      if (activePointerId === null || e.pointerId === activePointerId) {
+        stopPanning(viewport);
+      }
+    });
+
+    viewport.addEventListener('pointercancel', () => {
+      stopPanning(viewport);
     });
 
     viewport.addEventListener('wheel', (e) => {
+      e.preventDefault();
       if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
-        const delta = e.deltaY < 0 ? 0.08 : -0.08;
-        setOrgChartZoom(zoomLevel + delta);
+        const step = e.deltaY < 0 ? 0.1 : -0.1;
+        zoomAtClientPoint(zoomLevel + step, e.clientX, e.clientY, false);
+      } else {
+        const dx = e.shiftKey && e.deltaX === 0 ? e.deltaY : e.deltaX;
+        const dy = e.shiftKey && e.deltaX === 0 ? 0 : e.deltaY;
+        const clamped = clampPan(panX - dx, panY - dy);
+        panX = clamped.x;
+        panY = clamped.y;
+        scheduleCanvasTransform();
       }
     }, { passive: false });
   }
@@ -232,7 +407,7 @@ function buildFolderNodeElement(folder, depth) {
     : `${stats.directCompleted}/${stats.directTotal} faites`;
 
   const collapseBtnHtml = hasChildren
-    ? `<button type="button" class="org-collapse-btn" title="${isCollapsed ? 'Déplier la branche' : 'Replier la branche'}">
+    ? `<button type="button" class="org-collapse-btn" title="${isCollapsed ? 'Déplier la branche' : 'Replier la branche'}" draggable="false">
          ${renderIcon(isCollapsed ? 'chevron-right' : 'chevron-down')}
          ${isCollapsed ? `<span>+${stats.subfolderCount}</span>` : ''}
        </button>`
@@ -271,7 +446,8 @@ function buildFolderNodeElement(folder, depth) {
   `;
 
   card.addEventListener('click', (e) => {
-    if (e.target.closest('button')) return;
+    if (e.target.closest('button') || spacePressed) return;
+    if (Date.now() - lastDragEndAt < 250) return;
     selectFolderView(folder.id);
   });
 
@@ -305,13 +481,19 @@ function buildFolderNodeElement(folder, depth) {
   }
 
   card.addEventListener('dragstart', (e) => {
+    if (spacePressed) {
+      e.preventDefault();
+      return;
+    }
+    stopPanning(document.getElementById('orgchart-viewport'));
     draggedOrgFolderId = folder.id;
     e.dataTransfer.setData('text/plain', String(folder.id));
     e.dataTransfer.effectAllowed = 'move';
-    setTimeout(() => card.classList.add('dragging'), 0);
+    card.classList.add('dragging');
   });
 
   card.addEventListener('dragend', () => {
+    lastDragEndAt = Date.now();
     card.classList.remove('dragging');
     document.querySelectorAll('.org-node-card.drop-target').forEach(el => el.classList.remove('drop-target'));
     draggedOrgFolderId = null;
@@ -333,6 +515,7 @@ function buildFolderNodeElement(folder, depth) {
 
   card.addEventListener('drop', async (e) => {
     e.preventDefault();
+    lastDragEndAt = Date.now();
     card.classList.remove('drop-target');
     const sourceId = Number(e.dataTransfer.getData('text/plain') || draggedOrgFolderId);
     if (!sourceId || sourceId === folder.id) return;
@@ -353,7 +536,7 @@ function buildFolderNodeElement(folder, depth) {
   return li;
 }
 
-export function renderOrgChart() {
+export function renderOrgChart(autoCenter = false) {
   const treeContainer = document.getElementById('orgchart-tree');
   if (!treeContainer) return;
 
@@ -411,6 +594,7 @@ export function renderOrgChart() {
 
   rootCard.addEventListener('drop', async (e) => {
     e.preventDefault();
+    lastDragEndAt = Date.now();
     rootCard.classList.remove('drop-target');
     const sourceId = Number(e.dataTransfer.getData('text/plain') || draggedOrgFolderId);
     if (sourceId) {
@@ -441,5 +625,13 @@ export function renderOrgChart() {
 
   rootUl.appendChild(rootLi);
   treeContainer.appendChild(rootUl);
-  applyCanvasTransform();
+
+  if (autoCenter || !hasInitializedView) {
+    requestAnimationFrame(() => resetOrgChartViewport(false));
+  } else {
+    const clamped = clampPan(panX, panY);
+    panX = clamped.x;
+    panY = clamped.y;
+    applyCanvasTransform(false);
+  }
 }
