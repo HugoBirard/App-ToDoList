@@ -59,6 +59,19 @@ class TestTitlebarCustomization(unittest.TestCase):
         css_match = generate_css("match-bg", "#123456")
         self.assertIn("#123456", css_match)
 
+        # Adaptation mode clair (texte sombre sur fond clair)
+        css_light_trans = generate_css("transparent", "#f4f7fc")
+        self.assertIn("#f4f7fc", css_light_trans)
+        self.assertIn("color: #0f172a;", css_light_trans)
+
+        css_light_match = generate_css("match-bg", "#f4f7fc")
+        self.assertIn("#f4f7fc", css_light_match)
+        self.assertIn("color: #0f172a;", css_light_match)
+
+        css_light_min = generate_css("minimal", "#f4f7fc")
+        self.assertIn("#f4f7fc", css_light_min)
+        self.assertIn("min-height: 28px;", css_light_min)
+
     def test_gtk4_css_parsing(self):
         """Vérifie que GTK4 est capable de parser sans erreur chaque CSS généré."""
         try:

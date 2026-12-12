@@ -1131,6 +1131,20 @@ def apply_css_to_provider(provider, css_str):
         provider.load_from_data(css_str.encode("utf-8"))
 
 
+def _is_light_hex(hex_color):
+    """Retourne True si une couleur #RRGGBB est suffisamment claire pour nécessiter un texte sombre."""
+    if not hex_color or not hex_color.startswith("#") or len(hex_color) != 7:
+        return False
+    try:
+        r = int(hex_color[1:3], 16)
+        g = int(hex_color[3:5], 16)
+        b = int(hex_color[5:7], 16)
+        luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+        return luminance > 0.62
+    except ValueError:
+        return False
+
+
 def generate_css(style_name, custom_bg=None):
     """Génère le CSS adapté au style choisi et à la couleur de fond."""
     clean_style = (style_name or "transparent").lower().strip()
@@ -1138,9 +1152,177 @@ def generate_css(style_name, custom_bg=None):
         clean_style = "transparent"
 
     base_css = TITLEBAR_STYLES[clean_style]["css"]
+    bg_hex = extract_primary_hex_color(custom_bg) if custom_bg else None
+
+    if clean_style == "transparent" and bg_hex and _is_light_hex(bg_hex):
+        return f"""
+            window,
+            window.background,
+            window.csd,
+            window.solid-csd,
+            window:backdrop,
+            decoration,
+            decoration:backdrop,
+            .todolist-window {{
+                background: {bg_hex};
+                background-color: {bg_hex};
+                background-image: none;
+                border: none;
+                box-shadow: none;
+                margin: 0;
+                padding: 0;
+                border-radius: 0;
+            }}
+            headerbar,
+            headerbar:backdrop,
+            window.maximized headerbar,
+            window.fullscreen headerbar,
+            window.tiled headerbar,
+            .todolist-headerbar {{
+                background: transparent;
+                background-color: transparent;
+                background-image: none;
+                border: none;
+                border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+                box-shadow: none;
+                min-height: 40px;
+                padding: 0 8px;
+                margin: 0;
+                border-radius: 0;
+                border-top-left-radius: 0;
+                border-top-right-radius: 0;
+            }}
+            headerbar windowhandle,
+            headerbar windowhandle:backdrop,
+            headerbar windowcontrols,
+            headerbar windowcontrols.start,
+            headerbar windowcontrols.end,
+            headerbar windowcontrols:backdrop,
+            .todolist-headerbar windowhandle,
+            .todolist-headerbar windowcontrols {{
+                background: transparent;
+                background-color: transparent;
+                background-image: none;
+                border: none;
+                box-shadow: none;
+                margin: 0;
+                padding: 0;
+                border-radius: 0;
+            }}
+            headerbar .app-title-box {{
+                opacity: 1;
+            }}
+            headerbar .app-title {{
+                color: #0f172a;
+                font-weight: 600;
+                font-size: 13px;
+                letter-spacing: 0.3px;
+            }}
+            headerbar button,
+            headerbar windowcontrols button {{
+                background: transparent;
+                background-color: transparent;
+                background-image: none;
+                color: #334155;
+                border: none;
+                box-shadow: none;
+                border-radius: 6px;
+                min-width: 28px;
+                min-height: 28px;
+                padding: 3px 6px;
+                margin: 2px;
+            }}
+            headerbar button:hover,
+            headerbar windowcontrols button:hover {{
+                background: rgba(15, 23, 42, 0.08);
+                color: #0f172a;
+            }}
+            headerbar button.close:hover,
+            headerbar windowcontrols button.close:hover {{
+                background: #ef4444;
+                color: #ffffff;
+            }}
+        """
+
+    if clean_style == "minimal" and bg_hex and _is_light_hex(bg_hex):
+        return f"""
+            window,
+            window.background,
+            window.csd,
+            window.solid-csd,
+            window:backdrop,
+            decoration,
+            decoration:backdrop,
+            .todolist-window {{
+                background: {bg_hex};
+                background-color: {bg_hex};
+                background-image: none;
+                border: none;
+                box-shadow: none;
+                margin: 0;
+                padding: 0;
+                border-radius: 0;
+            }}
+            headerbar,
+            headerbar:backdrop,
+            window.maximized headerbar,
+            window.fullscreen headerbar,
+            window.tiled headerbar,
+            .todolist-headerbar {{
+                background: transparent;
+                background-color: transparent;
+                background-image: none;
+                border: none;
+                box-shadow: none;
+                min-height: 28px;
+                padding: 0 6px;
+                margin: 0;
+                border-radius: 0;
+            }}
+            headerbar windowhandle,
+            headerbar windowcontrols {{
+                background: transparent;
+                background-color: transparent;
+                border: none;
+                box-shadow: none;
+            }}
+            headerbar .app-title-box {{
+                opacity: 0;
+            }}
+            headerbar button,
+            headerbar windowcontrols button {{
+                background: transparent;
+                color: rgba(15, 23, 42, 0.55);
+                border: none;
+                border-radius: 4px;
+                min-width: 22px;
+                min-height: 22px;
+                padding: 2px;
+                margin: 1px;
+            }}
+            headerbar button:hover,
+            headerbar windowcontrols button:hover {{
+                background: rgba(15, 23, 42, 0.08);
+                color: #0f172a;
+            }}
+            headerbar button.close:hover,
+            headerbar windowcontrols button.close:hover {{
+                background: #ef4444;
+                color: #ffffff;
+            }}
+        """
 
     if clean_style == "match-bg":
         bg_hex = extract_primary_hex_color(custom_bg or read_db_setting("main_background", "#08090c"))
+        is_light = _is_light_hex(bg_hex)
+        border_bottom = "rgba(15, 23, 42, 0.10)" if is_light else "rgba(255, 255, 255, 0.08)"
+        title_color = "#0f172a" if is_light else "#f1f5f9"
+        btn_bg = "rgba(15, 23, 42, 0.05)" if is_light else "rgba(255, 255, 255, 0.06)"
+        btn_fg = "#334155" if is_light else "#cbd5e1"
+        btn_border = "rgba(15, 23, 42, 0.10)" if is_light else "rgba(255, 255, 255, 0.09)"
+        btn_hover_bg = "rgba(15, 23, 42, 0.12)" if is_light else "rgba(255, 255, 255, 0.16)"
+        btn_hover_fg = "#0f172a" if is_light else "#ffffff"
+        btn_hover_border = "rgba(15, 23, 42, 0.18)" if is_light else "rgba(255, 255, 255, 0.22)"
         return f"""
             window,
             window.background,
@@ -1171,7 +1353,7 @@ def generate_css(style_name, custom_bg=None):
                 border-top: none;
                 border-left: none;
                 border-right: none;
-                border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+                border-bottom: 1px solid {border_bottom};
                 box-shadow: none;
                 min-height: 40px;
                 padding: 0 8px;
@@ -1201,15 +1383,15 @@ def generate_css(style_name, custom_bg=None):
                 opacity: 1;
             }}
             headerbar .app-title {{
-                color: #f1f5f9;
+                color: {title_color};
                 font-weight: 600;
                 font-size: 13px;
             }}
             headerbar button,
             headerbar windowcontrols button {{
-                background: rgba(255, 255, 255, 0.06);
-                color: #cbd5e1;
-                border: 1px solid rgba(255, 255, 255, 0.09);
+                background: {btn_bg};
+                color: {btn_fg};
+                border: 1px solid {btn_border};
                 border-radius: 6px;
                 min-width: 28px;
                 min-height: 28px;
@@ -1218,9 +1400,9 @@ def generate_css(style_name, custom_bg=None):
             }}
             headerbar button:hover,
             headerbar windowcontrols button:hover {{
-                background: rgba(255, 255, 255, 0.16);
-                color: #ffffff;
-                border-color: rgba(255, 255, 255, 0.22);
+                background: {btn_hover_bg};
+                color: {btn_hover_fg};
+                border-color: {btn_hover_border};
             }}
             headerbar button.close:hover,
             headerbar windowcontrols button.close:hover {{

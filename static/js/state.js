@@ -3,7 +3,7 @@
  */
 
 export const DEFAULT_PRO_BG = 'linear-gradient(135deg, #08090c 0%, #131620 50%, #1a1e2b 100%)';
-export const DEFAULT_LIGHT_BG = 'linear-gradient(135deg, #f8fafc 0%, #edf2f7 50%, #e2e8f0 100%)';
+export const DEFAULT_LIGHT_BG = 'radial-gradient(circle at 12% 10%, rgba(99, 102, 241, 0.11) 0%, transparent 45%), radial-gradient(circle at 88% 85%, rgba(14, 165, 233, 0.09) 0%, transparent 48%), linear-gradient(145deg, #f8faff 0%, #f1f5fb 52%, #e8eff8 100%)';
 
 export const PRESETS = {
   // Essentiels Pro & Épurés (Classiques conservés)
