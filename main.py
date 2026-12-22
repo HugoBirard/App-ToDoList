@@ -92,6 +92,11 @@ def main():
         log(f"Erreur critique au démarrage: {err_details}")
         sys.stderr.write(f"Erreur ToDoList: {e}\n")
     finally:
+        try:
+            from backend.linking import link_manager
+            link_manager.shutdown_all()
+        except Exception:
+            pass
         if server_instance:
             print("Fermeture de l'application et arrêt du serveur...")
             try:

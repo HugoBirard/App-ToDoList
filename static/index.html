@@ -1609,23 +1609,23 @@
           </div>
         </div>
 
-        <!-- ONGLET : SERVEUR RÉSEAU & ÉQUIPE -->
+        <!-- ONGLET : SERVEUR RÉSEAU & LIAISON MULTI-APPAREILS -->
         <div id="tab-pane-server" class="tab-pane hidden">
           <div class="server-intro-banner">
             <span class="server-intro-icon">
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
             </span>
             <div class="server-intro-text">
-              <strong>Travail collaboratif en direct</strong> : Connectez votre application au serveur ToDoList d'un collègue ou hébergez le serveur pour votre groupe de projet. Tout le monde partage les mêmes tâches en temps réel sans aucun conflit de fichier.
+              <strong>Liaison Multi-Utilisateurs &amp; Multi-Appareils</strong> : Liez votre ToDoList en 1 clic entre vos PC (Windows, Linux, macOS), votre téléphone ou vos amis — en Wi-Fi local ou à distance via HTTPS.
             </div>
           </div>
 
-          <!-- Carte État Actuel du Client -->
+          <!-- Carte 1 : Connexion Active & Identité -->
           <div class="sync-card">
             <div class="sync-card-header">
               <span class="sync-card-title">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"/><rect x="2" y="14" width="20" height="8" rx="2" ry="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
-                Connexion active de l'application
+                Connexion active
               </span>
               <span id="server-connection-badge" class="sync-badge local">Serveur Local (127.0.0.1)</span>
             </div>
@@ -1633,67 +1633,155 @@
             <div class="sync-path-display">
               <span id="server-current-url-text">http://127.0.0.1:4848 (Base locale)</span>
             </div>
+
+            <div class="link-identity-row">
+              <label for="link-device-name-input" class="link-mini-label">Nom affiché de cet appareil / utilisateur</label>
+              <div class="sync-input-group">
+                <input
+                  type="text"
+                  id="link-device-name-input"
+                  placeholder="Ex : Hugo · PC Bureau"
+                  maxlength="48"
+                  autocomplete="off"
+                >
+                <button type="button" id="link-device-name-save-btn" class="btn btn-secondary btn-sm">Enregistrer</button>
+              </div>
+            </div>
+
+            <div class="link-saved-section">
+              <div class="link-mini-label">Mes liaisons enregistrées (changement en 1 clic)</div>
+              <div id="link-saved-profiles-list" class="link-saved-list"></div>
+            </div>
           </div>
 
-          <!-- Section 1 : Se connecter à un serveur distant -->
-          <div class="form-group">
-            <label for="remote-server-input">Rejoindre le serveur d'un camarade de projet</label>
-            <div class="sync-input-group">
-              <input 
-                type="text" 
-                id="remote-server-input" 
-                placeholder="Ex : http://192.168.1.35:4848 ou https://projet.mon-domaine.fr" 
-                autocomplete="off"
-                spellcheck="false"
-              >
-              <button type="button" id="remote-server-test-btn" class="btn btn-secondary">
-                Tester
-              </button>
+          <!-- Carte 2 : Partager ma ToDoList (Hôte — 1 clic) -->
+          <div class="sync-card link-host-card" id="link-host-card">
+            <div class="sync-card-header">
+              <span class="sync-card-title">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+                Partager ma ToDoList (Hôte)
+              </span>
+              <span id="link-host-badge" class="sync-badge local">Partage désactivé</span>
             </div>
-            <div style="margin-top: 10px;">
-              <label for="remote-server-token" style="font-size: 0.85rem; color: var(--text-secondary);">Jeton d'accès (Token d'équipe si requis) :</label>
-              <input 
-                type="password" 
-                id="remote-server-token" 
-                placeholder="Ex : jeton généré par le serveur de votre camarade" 
-                autocomplete="off"
-                spellcheck="false"
-                style="margin-top: 4px;"
-              >
-            </div>
-            <div class="sync-actions-row" style="margin-top: 10px;">
-              <button type="button" id="remote-server-connect-btn" class="btn btn-primary">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><polyline points="20 6 9 17 4 12"/></svg>
-                Se connecter à ce serveur
-              </button>
-              <button type="button" id="remote-server-disconnect-btn" class="btn btn-secondary">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
-                Revenir en mode local
-              </button>
-            </div>
-            <div id="remote-server-feedback" class="discord-feedback hidden"></div>
-          </div>
 
-          <hr class="separator" style="margin: 20px 0;">
+            <p class="subtitle" style="margin: 6px 0 12px; font-size: 0.82rem;">
+              Activez le partage sécurisé pour permettre à vos autres appareils ou amis de se synchroniser en direct avec cette ToDoList.
+            </p>
 
-          <!-- Section 2 : Héberger pour votre groupe -->
-          <div class="form-group">
-            <label>Héberger le serveur pour votre équipe</label>
-            <p class="subtitle" style="margin-top: 4px; font-size: 0.82rem;">Si vous lancez le serveur pour votre groupe, voici les adresses pour vos collègues :</p>
-            
-            <div class="server-host-card">
-              <div class="server-lan-urls" id="server-lan-urls-container">
-                <div class="server-lan-item">
-                  <span id="server-detected-lan-url">Détection des adresses locales...</span>
-                  <button type="button" id="server-copy-lan-btn" class="btn btn-sm btn-secondary" title="Copier pour vos collègues">Copier</button>
+            <div class="sync-actions-row">
+              <button type="button" id="link-host-toggle-btn" class="btn btn-primary">
+                Activer le partage réseau
+              </button>
+              <button type="button" id="link-tunnel-toggle-btn" class="btn btn-secondary hidden">
+                🌐 Ouvrir accès Internet (HTTPS)
+              </button>
+              <button type="button" id="link-rotate-token-btn" class="btn btn-secondary hidden" title="Génère une nouvelle clé et déconnecte les anciens appareils">
+                🔄 Nouvelle clé
+              </button>
+            </div>
+
+            <div id="link-host-feedback" class="discord-feedback hidden" style="margin-top: 10px;"></div>
+
+            <!-- Panneau actif : QR Code + Code TDL1 + Lien + Appareils connectés -->
+            <div id="link-host-active-panel" class="link-host-active-panel hidden">
+              <div class="link-share-grid">
+                <div class="link-qr-box">
+                  <div id="link-qr-container" class="link-qr-svg"></div>
+                  <span class="link-qr-caption">Scanner sur téléphone</span>
+                </div>
+                <div class="link-share-fields">
+                  <div class="link-field-block">
+                    <label for="link-pairing-code-input" class="link-mini-label">Code de liaison rapide (à coller sur un autre PC)</label>
+                    <div class="sync-input-group">
+                      <input type="text" id="link-pairing-code-input" readonly spellcheck="false">
+                      <button type="button" id="link-copy-code-btn" class="btn btn-secondary btn-sm">Copier</button>
+                    </div>
+                  </div>
+                  <div class="link-field-block">
+                    <label for="link-pairing-link-input" class="link-mini-label">Lien direct 1-clic (navigateur / mobile)</label>
+                    <div class="sync-input-group">
+                      <input type="text" id="link-pairing-link-input" readonly spellcheck="false">
+                      <button type="button" id="link-copy-link-btn" class="btn btn-secondary btn-sm">Copier</button>
+                    </div>
+                  </div>
+                  <div id="link-network-badges" class="link-network-badges"></div>
                 </div>
               </div>
 
-              <div class="server-cmd-box" style="margin-top: 12px;">
-                <span class="sub-label">Commande pour lancer le serveur d'équipe partagé :</span>
-                <code>./lancer-serveur-equipe.sh</code>
+              <div class="link-devices-section">
+                <div class="link-mini-label">Utilisateurs &amp; appareils connectés en direct</div>
+                <div id="link-devices-list" class="link-devices-list"></div>
               </div>
             </div>
+          </div>
+
+          <!-- Carte 3 : Rejoindre une ToDoList (Client — 1 clic) -->
+          <div class="sync-card">
+            <div class="sync-card-header">
+              <span class="sync-card-title">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
+                Rejoindre une ToDoList partagée
+              </span>
+            </div>
+
+            <div class="form-group" style="margin-top: 10px; margin-bottom: 10px;">
+              <label for="link-pair-code-input">Coller un Code de liaison (<code>TDL1:...</code>) ou un lien partagé</label>
+              <div class="sync-input-group">
+                <input
+                  type="text"
+                  id="link-pair-code-input"
+                  placeholder="Ex : TDL1:eyJ2IjoxLCJ1Ijoi..."
+                  autocomplete="off"
+                  spellcheck="false"
+                >
+                <button type="button" id="link-pair-connect-btn" class="btn btn-primary">
+                  Lier en 1 clic
+                </button>
+              </div>
+            </div>
+
+            <details class="link-advanced-details">
+              <summary>Connexion manuelle avancée (URL + Jeton)</summary>
+              <div class="form-group" style="margin-top: 10px;">
+                <label for="remote-server-input">Adresse du serveur distant</label>
+                <div class="sync-input-group">
+                  <input 
+                    type="text" 
+                    id="remote-server-input" 
+                    placeholder="Ex : http://192.168.1.35:4849 ou https://xxxx.trycloudflare.com" 
+                    autocomplete="off"
+                    spellcheck="false"
+                  >
+                  <button type="button" id="remote-server-test-btn" class="btn btn-secondary">
+                    Tester
+                  </button>
+                </div>
+                <div style="margin-top: 10px;">
+                  <label for="remote-server-token" style="font-size: 0.85rem; color: var(--text-secondary);">Jeton d'accès (Token) :</label>
+                  <input 
+                    type="password" 
+                    id="remote-server-token" 
+                    placeholder="Jeton généré par l'hôte" 
+                    autocomplete="off"
+                    spellcheck="false"
+                    style="margin-top: 4px;"
+                  >
+                </div>
+                <div class="sync-actions-row" style="margin-top: 10px;">
+                  <button type="button" id="remote-server-connect-btn" class="btn btn-primary">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><polyline points="20 6 9 17 4 12"/></svg>
+                    Se connecter
+                  </button>
+                  <button type="button" id="remote-server-disconnect-btn" class="btn btn-secondary">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-icon"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+                    Revenir en mode local
+                  </button>
+                </div>
+              </div>
+              <div class="server-lan-urls" id="server-lan-urls-container" style="margin-top: 10px;"></div>
+            </details>
+
+            <div id="remote-server-feedback" class="discord-feedback hidden" style="margin-top: 10px;"></div>
           </div>
         </div>
 

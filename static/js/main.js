@@ -33,7 +33,7 @@ import {
   initDiscordUI, 
   updateDiscordUIFromState 
 } from './components/discord.js';
-import { initServerUI, updateServerStatusUI } from './components/server.js';
+import { initServerUI, updateServerStatusUI, handleAutoPairFromUrl } from './components/server.js';
 import { initUpdateUI } from './components/updater.js';
 import { 
   openAddFolderModal, 
@@ -66,7 +66,10 @@ import {
 
 document.addEventListener('DOMContentLoaded', async () => {
   initTheme();
-  await loadData();
+  const pairedFromUrl = await handleAutoPairFromUrl(loadData);
+  if (!pairedFromUrl) {
+    await loadData();
+  }
   initSyncUI(loadData);
   initAutoSyncWatcher(loadData);
   initServerUI(loadData);

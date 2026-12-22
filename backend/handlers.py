@@ -17,6 +17,7 @@ from .config import STATIC_DIR, DEFAULT_PORT, get_lan_ips, get_extra_allowed_ori
 from .services import TodoService
 from .discord import send_test_message
 from .updater import check_for_updates, apply_update
+from .linking import link_manager, decode_pairing_code
 
 logger = logging.getLogger("todolist.http")
 
@@ -29,6 +30,7 @@ class PayloadTooLargeError(Exception):
 class TodoRequestHandler(SimpleHTTPRequestHandler):
     db_path = None
     api_token = None
+    is_shared_link_server = False
 
     LOCAL_ONLY_ROUTES = {
         "/api/storage/change-path",
@@ -39,6 +41,14 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
         "/api/sync/status",
         "/api/system/update-status",
         "/api/system/apply-update",
+        "/api/link/host/status",
+        "/api/link/host/start",
+        "/api/link/host/stop",
+        "/api/link/host/rotate-token",
+        "/api/link/host/rename",
+        "/api/link/host/tunnel/start",
+        "/api/link/host/tunnel/stop",
+        "/api/link/decode",
     }
 
     def __init__(self, *args, **kwargs):
@@ -84,7 +94,9 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
         return DEFAULT_PORT
 
     def _is_local_client(self):
-        """Vérifie si la requête provient de la machine hôte elle-même."""
+        """Vérifie si la requête provient de la machine hôte elle-même (jamais via serveur partagé/tunnel)."""
+        if getattr(self, "is_shared_link_server", False):
+            return False
         if not self.client_address:
             return False
         client_ip = self.client_address[0]
@@ -115,6 +127,7 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
                 allowed.add(f"http://{ip}:{port}")
                 allowed.add(f"http://{ip}:{DEFAULT_PORT}")
             allowed.update(get_extra_allowed_origins())
+            allowed.update(link_manager.get_active_origins())
         except Exception:
             pass
         return allowed
@@ -123,7 +136,15 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
         """Valide si l'en-tête Origin est autorisé."""
         if not origin:
             return True
-        return origin.rstrip("/") in self._get_allowed_origins()
+        clean = origin.rstrip("/")
+        if clean in self._get_allowed_origins():
+            return True
+        # Sur le serveur de partage authentifié, autoriser aussi l'app locale d'un autre PC (quel que soit son port local)
+        if getattr(self, "is_shared_link_server", False):
+            parsed = urllib.parse.urlparse(clean)
+            if parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost"):
+                return True
+        return False
 
     def _check_origin(self):
         """Rejette les requêtes d'écriture dont l'en-tête Origin est spécifié mais non autorisé."""
@@ -298,6 +319,20 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json(check_for_updates())
                 return
 
+            # GET /api/link/host/status (Local uniquement)
+            if path == "/api/link/host/status":
+                self.send_json(link_manager.get_status())
+                return
+
+            # GET /api/link/devices (Hôte ou appareils authentifiés)
+            if path == "/api/link/devices":
+                self.send_json({
+                    "host_name": link_manager.host_name,
+                    "sharing": link_manager.is_sharing,
+                    "devices": link_manager.list_devices(),
+                })
+                return
+
             super().do_GET()
         except Exception:
             logger.exception("Erreur sur %s %s", self.command, self.path)
@@ -320,6 +355,82 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
 
             parts = path.strip("/").split("/")
             payload = self.parse_body()
+
+            # --- Routes Liaison Multi-Utilisateurs / Multi-Appareils ---
+            if path == "/api/link/host/start":
+                preferred_port = payload.get("port") if isinstance(payload, dict) else None
+                host_name = payload.get("host_name") if isinstance(payload, dict) else None
+                if host_name:
+                    link_manager.set_host_name(host_name)
+                status = link_manager.start_sharing(
+                    TodoRequestHandler,
+                    db_path=self.db_path,
+                    preferred_port=preferred_port,
+                )
+                self.send_json(status)
+                return
+
+            if path == "/api/link/host/stop":
+                self.send_json(link_manager.stop_sharing())
+                return
+
+            if path == "/api/link/host/rotate-token":
+                self.send_json(link_manager.rotate_token())
+                return
+
+            if path == "/api/link/host/rename":
+                new_name = (payload.get("host_name") or "").strip() if isinstance(payload, dict) else ""
+                if not new_name:
+                    self.send_json({"error": "Nom invalide"}, status=400)
+                    return
+                link_manager.set_host_name(new_name)
+                self.send_json(link_manager.get_status())
+                return
+
+            if path == "/api/link/host/tunnel/start":
+                res = link_manager.start_tunnel(
+                    base_handler_cls=TodoRequestHandler,
+                    db_path=self.db_path,
+                )
+                code = 200 if res.get("ok") else 400
+                self.send_json(res, status=code)
+                return
+
+            if path == "/api/link/host/tunnel/stop":
+                self.send_json(link_manager.stop_tunnel())
+                return
+
+            if path == "/api/link/decode":
+                raw_code = (payload.get("code") or "") if isinstance(payload, dict) else ""
+                decoded = decode_pairing_code(raw_code)
+                if not decoded:
+                    self.send_json({"error": "Code de liaison invalide"}, status=400)
+                    return
+                self.send_json(decoded)
+                return
+
+            if path == "/api/link/heartbeat":
+                client_id = str(payload.get("client_id") or "").strip() if isinstance(payload, dict) else ""
+                device_name = str(payload.get("device_name") or "").strip() if isinstance(payload, dict) else ""
+                plat = str(payload.get("platform") or "").strip() if isinstance(payload, dict) else ""
+                client_ip = self.client_address[0] if self.client_address else ""
+                is_host = self._is_local_client()
+                devices = link_manager.record_device(
+                    client_id=client_id,
+                    name=device_name or (link_manager.host_name if is_host else "Appareil connecté"),
+                    platform_label=plat,
+                    ip=client_ip,
+                    is_host=is_host,
+                )
+                sync_meta = self.service.check_updates()
+                self.send_json({
+                    "ok": True,
+                    "host_name": link_manager.host_name,
+                    "sharing": link_manager.is_sharing,
+                    "devices": devices,
+                    "revision": sync_meta.get("revision", 0),
+                })
+                return
 
             # POST /api/salons
             if path == "/api/salons":

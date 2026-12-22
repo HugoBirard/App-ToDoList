@@ -2,9 +2,10 @@
  * Composant de gestion de la synchronisation Multi-PC et de l'emplacement de stockage.
  */
 
-import { api } from '../api.js';
+import { api, getApiBase } from '../api.js';
 import { state } from '../state.js';
 import { showConfirmDialog, showChoiceDialog, showNotificationDialog } from './modals.js';
+import { refreshHostLinkStatus } from './server.js';
 
 let lastKnownMtime = 0;
 let lastKnownRevision = -1;
@@ -86,6 +87,7 @@ export function initSyncUI(loadDataCallback) {
       tabServerBtn?.classList.add('active');
       paneServer?.classList.remove('hidden');
       if (themeActions) themeActions.style.display = 'none';
+      refreshHostLinkStatus();
     } else if (activeTab === 'discord') {
       tabDiscordBtn?.classList.add('active');
       paneDiscord?.classList.remove('hidden');
@@ -365,7 +367,7 @@ export function initAutoSyncWatcher(loadDataCallback) {
     }
   }
 
-  setInterval(checkForUpdates, 4000);
+  setInterval(checkForUpdates, 2500);
   window.addEventListener('focus', checkForUpdates);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) checkForUpdates();
