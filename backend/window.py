@@ -25,6 +25,8 @@ def log(message):
 
 def install_desktop_shortcuts(force=False):
     """Installe le lanceur .desktop et les icônes dans le système (sans surcharger chaque démarrage)."""
+    if sys.platform == "win32":
+        return
     local_apps = os.path.expanduser("~/.local/share/applications")
     target = os.path.join(local_apps, "todolist.desktop")
     expected_exec = f"Exec={os.path.join(BASE_DIR, 'start.sh')}"
@@ -188,25 +190,58 @@ def open_epiphany_app(url):
 
 def open_chromium_app(url):
     """
-    PRIORITÉ 3 : Mode Application autonome (--app=URL) si Chrome, Chromium ou Brave est présent.
-    Même moteur Chromium que Spotify et VS Code.
+    PRIORITÉ 3 : Mode Application autonome (--app=URL) si Edge, Chrome, Chromium ou Brave est présent.
+    Même moteur Chromium que Spotify et VS Code (compatible Linux, Windows & macOS).
     """
-    browsers = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "brave-browser"]
-    for bin_name in browsers:
-        bin_path = shutil.which(bin_name)
-        if bin_path:
-            log(f"Tentative de lancement {bin_name} en mode application (--app={url})...")
-            try:
-                proc = subprocess.Popen([bin_path, f"--app={url}"])
-                time.sleep(0.6)
-                if proc.poll() is not None and proc.returncode != 0:
-                    continue
-                log(f"Fenêtre {bin_name} active.")
-                proc.wait()
-                log(f"Fenêtre {bin_name} fermée (code {proc.returncode})")
-                return True
-            except Exception as e:
-                log(f"Erreur {bin_name}: {e}")
+    candidates = []
+    if sys.platform == "win32":
+        prog_files = [
+            os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"),
+            os.environ.get("PROGRAMFILES", r"C:\Program Files"),
+            os.environ.get("LOCALAPPDATA", ""),
+        ]
+        win_rel = [
+            r"Microsoft\Edge\Application\msedge.exe",
+            r"Google\Chrome\Application\chrome.exe",
+            r"BraveSoftware\Brave-Browser\Application\brave.exe",
+        ]
+        for base in prog_files:
+            if not base:
+                continue
+            for rel in win_rel:
+                full = os.path.join(base, rel)
+                if os.path.isfile(full) and full not in candidates:
+                    candidates.append(full)
+    else:
+        for bin_name in ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "brave-browser", "microsoft-edge"]:
+            bin_path = shutil.which(bin_name)
+            if bin_path:
+                candidates.append(bin_path)
+
+    profile_dir = os.path.join(DATA_DIR, "app_profile")
+    os.makedirs(profile_dir, exist_ok=True)
+
+    for bin_path in candidates:
+        log(f"Tentative de lancement {bin_path} en mode application (--app={url})...")
+        try:
+            cmd = [
+                bin_path,
+                f"--app={url}",
+                f"--user-data-dir={profile_dir}",
+                "--window-size=1180,760",
+                "--no-first-run",
+                "--no-default-browser-check",
+            ]
+            proc = subprocess.Popen(cmd)
+            time.sleep(0.6)
+            if proc.poll() is not None and proc.returncode != 0:
+                continue
+            log(f"Fenêtre application active ({os.path.basename(bin_path)}).")
+            proc.wait()
+            log(f"Fenêtre fermée par l'utilisateur (code {proc.returncode})")
+            return True
+        except Exception as e:
+            log(f"Erreur {bin_path}: {e}")
     return False
 
 
@@ -243,6 +278,11 @@ def launch_app_window(url, extra_args=None):
     Ne lance jamais un navigateur avec onglets ou barre d'adresse.
     """
     log(f"Démarrage de la fenêtre autonome dédiée pour l'URL : {url}")
+
+    # Sous Windows, utiliser directement Edge/Chrome/Brave en mode application autonome
+    if sys.platform == "win32":
+        if open_chromium_app(url):
+            return
 
     # 1. Fenêtre native GTK4 / WebKit6 (application de bureau pure)
     if open_gtk4_window(url, extra_args):
