@@ -30,6 +30,7 @@ data/*.db
 data/*.db-journal
 data/*.db-wal
 data/*.db-shm
+data/*.bak
 data/*.log
 data/app.log
 data/epiphany_profile/
@@ -43,8 +44,10 @@ data/*_profile/
 *~
 .DS_Store
 
-# Environments
+# Environments & secrets
 .env
+.discord_token
+token.txt
 .venv
 env/
 venv/
@@ -55,3 +58,4 @@ ENV/
 
 # User custom uploads
 static/assets/custom-background.*
+static/assets/folder-bg-*

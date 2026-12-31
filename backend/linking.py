@@ -23,7 +23,7 @@ import time
 import urllib.parse
 from http.server import ThreadingHTTPServer
 
-from .config import APP_CONFIG_DIR, DEFAULT_PORT, get_lan_ips
+from .config import APP_CONFIG_DIR, DEFAULT_PORT, get_lan_ips, _secure_mkdir, _secure_chmod
 
 logger = logging.getLogger("todolist.linking")
 
@@ -76,18 +76,28 @@ def encode_pairing_code(url, token, name=""):
 
 
 def decode_pairing_code(code):
-    """Décode et valide un code TDL1:... ou un lien complet contenant ?pair=TDL1:..."""
+    """Décode et valide un code TDL1:... ou un lien complet contenant #pair=TDL1:... ou ?pair=TDL1:..."""
     if not isinstance(code, str):
         return None
     text = code.strip()
     if not text or len(text) > 2048:
         return None
 
-    # Accepter aussi un lien complet https://.../?pair=TDL1:...
-    if "pair=" in text and (text.startswith("http://") or text.startswith("https://") or text.startswith("?")):
+    # Accepter aussi un lien complet https://.../#pair=TDL1:... ou /?pair=TDL1:...
+    if "pair=" in text and (
+        text.startswith("http://")
+        or text.startswith("https://")
+        or text.startswith("?")
+        or text.startswith("#")
+    ):
         parsed_link = urllib.parse.urlparse(text)
-        qs = urllib.parse.parse_qs(parsed_link.query)
-        pair_vals = qs.get("pair")
+        pair_vals = None
+        if parsed_link.fragment:
+            frag_qs = urllib.parse.parse_qs(parsed_link.fragment.lstrip("?"))
+            pair_vals = frag_qs.get("pair")
+        if not pair_vals and parsed_link.query:
+            qs = urllib.parse.parse_qs(parsed_link.query)
+            pair_vals = qs.get("pair")
         if pair_vals:
             text = pair_vals[0].strip()
 
@@ -230,9 +240,10 @@ class LinkManager:
         try:
             parent = os.path.dirname(self.config_file)
             if parent:
-                os.makedirs(parent, exist_ok=True)
+                _secure_mkdir(parent, 0o700)
             with open(self.config_file, "w", encoding="utf-8") as f:
                 json.dump(target, f, indent=2, ensure_ascii=False)
+            _secure_chmod(self.config_file, 0o600)
             return True
         except Exception:
             logger.warning("Sauvegarde link_config.json impossible", exc_info=True)
@@ -525,10 +536,10 @@ class LinkManager:
 
             if active and primary_url:
                 pairing_code = encode_pairing_code(primary_url, token, host_name)
-                pairing_link = f"{primary_url}/?pair={urllib.parse.quote(pairing_code, safe='')}"
+                pairing_link = f"{primary_url}/#pair={urllib.parse.quote(pairing_code, safe='')}"
                 if lan_urls:
                     lan_pairing_code = encode_pairing_code(lan_urls[0], token, host_name)
-                    lan_pairing_link = f"{lan_urls[0]}/?pair={urllib.parse.quote(lan_pairing_code, safe='')}"
+                    lan_pairing_link = f"{lan_urls[0]}/#pair={urllib.parse.quote(lan_pairing_code, safe='')}"
 
             return {
                 "sharing": active,

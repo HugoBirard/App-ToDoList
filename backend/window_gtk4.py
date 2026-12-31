@@ -1110,14 +1110,16 @@ def parse_titlebar_arg(args):
 
 
 def extract_primary_hex_color(bg_str):
-    """Extrait une couleur hexadécimale propre d'une chaîne (#090a0d ou linear-gradient(...))."""
-    if not bg_str:
+    """Extrait et valide une couleur hexadécimale #RRGGBB propre d'une chaîne (#090a0d ou linear-gradient(...))."""
+    if not bg_str or not isinstance(bg_str, str):
         return "#08090c"
-    bg_clean = bg_str.strip()
-    if bg_clean.startswith("#"):
-        return bg_clean[:7]
     import re
-    match = re.search(r"#[0-9a-fA-F]{6}", bg_clean)
+    bg_clean = bg_str.strip()
+    if re.fullmatch(r"#[0-9a-fA-F]{6}", bg_clean):
+        return bg_clean
+    if re.fullmatch(r"#[0-9a-fA-F]{3}", bg_clean):
+        return f"#{bg_clean[1] * 2}{bg_clean[2] * 2}{bg_clean[3] * 2}"
+    match = re.search(r"#[0-9a-fA-F]{6}\b", bg_clean)
     if match:
         return match.group(0)
     return "#08090c"

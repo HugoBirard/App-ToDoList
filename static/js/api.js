@@ -117,7 +117,7 @@ export function removeLinkProfile(url) {
 }
 
 /**
- * Décode un code de liaison TDL1:... ou un lien contenant ?pair=TDL1:...
+ * Décode un code de liaison TDL1:... ou un lien contenant #pair=TDL1:... ou ?pair=TDL1:...
  */
 export function decodePairingCode(rawInput) {
   if (typeof rawInput !== 'string') return null;
@@ -126,11 +126,18 @@ export function decodePairingCode(rawInput) {
 
   if (text.includes('pair=')) {
     try {
-      const parsed = new URL(text.startsWith('?') ? `http://local/${text}` : text);
-      const pairParam = parsed.searchParams.get('pair');
+      const parsed = new URL((text.startsWith('?') || text.startsWith('#')) ? `http://local/${text}` : text);
+      let pairParam = null;
+      if (parsed.hash) {
+        const hashParams = new URLSearchParams(parsed.hash.replace(/^#/, ''));
+        pairParam = hashParams.get('pair');
+      }
+      if (!pairParam) {
+        pairParam = parsed.searchParams.get('pair');
+      }
       if (pairParam) text = pairParam.trim();
     } catch {
-      const m = text.match(/[?&]pair=([^&\s]+)/);
+      const m = text.match(/[#?&]pair=([^&#\s]+)/);
       if (m) text = decodeURIComponent(m[1]).trim();
     }
   }

@@ -17,16 +17,18 @@ if [ ! -d ".git" ]; then
   exit 1
 fi
 
-# Sauvegarde préventive de sécurité de la base de données
+# Sauvegarde préventive de sécurité de la base de données (avec checkpoint WAL préalable)
 if [ -f "data/todolist.db" ]; then
   mkdir -p "data"
+  python3 -c 'import sqlite3; c=sqlite3.connect("data/todolist.db"); c.execute("PRAGMA wal_checkpoint(TRUNCATE)"); c.close()' 2>/dev/null || true
   cp -f "data/todolist.db" "data/todolist.db.pre-update.bak"
+  chmod 600 "data/todolist.db.pre-update.bak" 2>/dev/null || true
   echo "🛡️ Sauvegarde de sécurité créée : data/todolist.db.pre-update.bak"
 fi
 
-# Récupération des dernières modifications
+# Récupération des dernières modifications (fast-forward uniquement)
 echo "📥 Téléchargement des dernières améliorations..."
-git pull
+git pull --ff-only
 
 # Rafraîchissement des raccourcis et icônes
 if [ -f "installer-raccourci.sh" ]; then

@@ -166,7 +166,7 @@ function renderUpdateSettingsUI(info) {
     if (commitListWrap && commitListUl && info.commits && info.commits.length > 0) {
       commitListUl.innerHTML = info.commits.map(c => `
         <li>
-          <code class="commit-hash">${c.hash}</code>
+          <code class="commit-hash">${escapeHtml(c.hash)}</code>
           <span class="commit-msg">${escapeHtml(c.message)}</span>
         </li>
       `).join('');

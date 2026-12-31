@@ -7,9 +7,10 @@ avec sauvegarde automatique préventive de la base de données.
 import logging
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
-from .config import BASE_DIR, DEFAULT_DB_PATH
+from .config import BASE_DIR, DEFAULT_DB_PATH, _secure_chmod
 
 logger = logging.getLogger("todolist.updater")
 
@@ -143,13 +144,26 @@ def apply_update(db_path=None):
             "error": "L'application ne s'exécute pas depuis un dépôt Git. Mise à jour automatique indisponible."
         }
 
-    # 1. Sauvegarde préventive de la base de données
+    # 1. Sauvegarde préventive de la base de données (avec checkpoint WAL préalable)
     active_db = db_path or DEFAULT_DB_PATH
     backup_file = None
     if os.path.exists(active_db):
         try:
+            conn = None
+            try:
+                conn = sqlite3.connect(active_db, timeout=5.0)
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            except Exception as e:
+                logger.debug("Checkpoint WAL pré-sauvegarde ignoré: %s", e)
+            finally:
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
             backup_file = f"{active_db}.pre-update.bak"
             shutil.copy2(active_db, backup_file)
+            _secure_chmod(backup_file, 0o600)
             logger.info("Copie de sauvegarde préventive créée : %s", backup_file)
         except Exception as e:
             logger.warning("Impossible de créer la copie de sauvegarde : %s", e)
@@ -174,23 +188,32 @@ def apply_update(db_path=None):
             res_stash = subprocess.run(["git", "stash"], cwd=BASE_DIR, capture_output=True, timeout=5)
             had_stash = (res_stash.returncode == 0)
 
-        # 3. Récupération des nouveautés (git pull)
+        # 3. Récupération des nouveautés (git pull --ff-only)
         res_pull = subprocess.run(
-            ["git", "pull"],
+            ["git", "pull", "--ff-only"],
             cwd=BASE_DIR, capture_output=True, text=True, timeout=30
         )
         if res_pull.returncode != 0:
             if had_stash:
-                subprocess.run(["git", "stash", "pop"], cwd=BASE_DIR, capture_output=True, timeout=5)
+                subprocess.run(["git", "stash", "pop"], cwd=BASE_DIR, capture_output=True, text=True, timeout=5)
             err_msg = res_pull.stderr.strip() or res_pull.stdout.strip()
             return {
                 "success": False,
-                "error": f"Erreur lors du git pull : {err_msg}"
+                "error": f"Erreur lors du git pull --ff-only : {err_msg}"
             }
 
-        # Restauration du stash éventuel
+        # Restauration du stash éventuel avec vérification des conflits
         if had_stash:
-            subprocess.run(["git", "stash", "pop"], cwd=BASE_DIR, capture_output=True, timeout=5)
+            res_pop = subprocess.run(
+                ["git", "stash", "pop"],
+                cwd=BASE_DIR, capture_output=True, text=True, timeout=5
+            )
+            if res_pop.returncode != 0:
+                err_pop = (res_pop.stderr or res_pop.stdout or "").strip()
+                return {
+                    "success": False,
+                    "error": f"Conflit lors de la restauration des modifications locales (git stash pop) : {err_pop}"
+                }
 
         # 4. Détection des changements backend et migration SQLite immédiate avec le nouveau code
         backend_changed = False

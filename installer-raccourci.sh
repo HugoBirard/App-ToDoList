@@ -4,13 +4,27 @@
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DESKTOP_SRC="$DIR/ToDoList.desktop"
 
-# Mettre à jour dynamiquement les chemins et l'icône dans le fichier .desktop
-sed -i "s|^Exec=.*|Exec=$DIR/start.sh|" "$DESKTOP_SRC"
-sed -i "s|^Icon=.*|Icon=$DIR/static/assets/icon.png|" "$DESKTOP_SRC"
-sed -i "s|^Path=.*|Path=$DIR|" "$DESKTOP_SRC"
-if ! grep -q "^Path=" "$DESKTOP_SRC"; then
-  echo "Path=$DIR" >> "$DESKTOP_SRC"
-fi
+# Mettre à jour dynamiquement les chemins et l'icône dans le fichier .desktop sans sed non échappé
+ESC_DIR_EXEC="${DIR//\\/\\\\}"
+ESC_DIR_EXEC="${ESC_DIR_EXEC//\"/\\\"}"
+ESC_DIR_EXEC="${ESC_DIR_EXEC//\`/\\\`}"
+ESC_DIR_EXEC="${ESC_DIR_EXEC//\$/\\\$}"
+cat > "$DESKTOP_SRC" <<EOF
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=ToDoList
+GenericName=Gestionnaire de tâches
+Comment=Gestionnaire de ToDoList local et persistant avec dossiers
+Exec="$ESC_DIR_EXEC/start.sh"
+Icon=$DIR/static/assets/icon.png
+Path=$DIR
+Terminal=false
+Categories=Office;Utility;ProjectManagement;
+StartupNotify=false
+StartupWMClass=todolist
+Keywords=todo;todolist;taches;organisation;
+EOF
 
 # 1. S'assurer que le thème hicolor a son index pour la génération de cache
 mkdir -p "$HOME/.local/share/icons/hicolor"
@@ -48,9 +62,6 @@ done
 chmod +x "$DIR/main.py" "$DIR/start.sh" "$DIR/server.py" "$DESKTOP_SRC"
 gio set "$DESKTOP_SRC" metadata::trusted true 2>/dev/null || true
 gio set "$DESKTOP_SRC" metadata::custom-icon "file://$DIR/static/assets/icon.png" 2>/dev/null || true
-
-# Configurer Nautilus pour permettre l'exécution des scripts/lanceurs
-gsettings set org.gnome.nautilus.preferences executable-text-activation 'launch' 2>/dev/null || true
 
 # 5. Installer dans le menu système GNOME (raccourci unique, sans doublon)
 mkdir -p "$HOME/.local/share/applications"

@@ -21,6 +21,7 @@ Commandes Discord disponibles dans votre salon :
 """
 
 import asyncio
+import getpass
 import os
 import sys
 import json
@@ -68,16 +69,20 @@ def resolve_bot_token():
     if token:
         return token
 
-    # 3. Fichier de token local (.discord_token, token.txt)
+    # 3. Fichier de token local (.discord_token, token.txt, .env)
     for fname in (".discord_token", "token.txt", ".env"):
         if os.path.exists(fname):
             try:
                 with open(fname, "r", encoding="utf-8") as f:
                     for line in f:
                         line = line.strip()
+                        if not line or line.startswith("#"):
+                            continue
                         if line.startswith("DISCORD_BOT_TOKEN="):
-                            return line.split("=", 1)[1].strip().strip("'\"")
-                        elif len(line) > 30 and not line.startswith("#"):
+                            val = line.split("=", 1)[1].strip().strip("'\"")
+                            if val:
+                                return val
+                        elif fname != ".env" and "=" not in line and len(line) > 30:
                             return line.strip().strip("'\"")
             except Exception:
                 pass
@@ -140,9 +145,37 @@ def _chunk_lines(lines, max_len=1000):
     return chunks
 
 
+def _parse_allowed_ids(env_var):
+    """Parse une liste d'identifiants Discord séparés par des virgules depuis une variable d'environnement."""
+    raw = os.environ.get(env_var, "").strip()
+    if not raw:
+        return set()
+    return {int(p.strip()) for p in raw.split(",") if p.strip().isdigit()}
+
+
+ALLOWED_GUILD_IDS = _parse_allowed_ids("DISCORD_ALLOWED_GUILD_IDS")
+ALLOWED_CHANNEL_IDS = _parse_allowed_ids("DISCORD_ALLOWED_CHANNEL_IDS")
+ALLOWED_ROLE_IDS = _parse_allowed_ids("DISCORD_ALLOWED_ROLE_IDS")
+
 intents = discord.Intents.default()
 intents.message_content = True
 bot = commands.Bot(command_prefix="!", intents=intents, help_command=None)
+
+
+@bot.check
+async def _enforce_discord_acl(ctx):
+    """Restreint l'usage du bot aux serveurs, salons et rôles autorisés (jamais en DM)."""
+    if ctx.guild is None:
+        return False
+    if ALLOWED_GUILD_IDS and ctx.guild.id not in ALLOWED_GUILD_IDS:
+        return False
+    if ALLOWED_CHANNEL_IDS and ctx.channel.id not in ALLOWED_CHANNEL_IDS:
+        return False
+    if ALLOWED_ROLE_IDS:
+        author_roles = {r.id for r in getattr(ctx.author, "roles", [])}
+        if not (author_roles & ALLOWED_ROLE_IDS):
+            return False
+    return True
 
 
 @bot.event
@@ -156,12 +189,14 @@ async def on_ready():
 
 
 @bot.group(name="todo", invoke_without_command=True)
+@commands.guild_only()
 async def todo_group(ctx):
     """Affiche les tâches ouvertes par défaut."""
     await todo_list(ctx)
 
 
 @todo_group.command(name="list")
+@commands.guild_only()
 async def todo_list(ctx):
     """Affiche la liste des tâches actuelles classées par dossier."""
     data = await api_request("/api/data")
@@ -221,6 +256,7 @@ async def todo_list(ctx):
 
 
 @todo_group.command(name="add")
+@commands.guild_only()
 async def todo_add(ctx, *, title: str = None):
     """Ajoute une nouvelle tâche au projet."""
     if not title:
@@ -250,6 +286,7 @@ async def todo_add(ctx, *, title: str = None):
 
 
 @todo_group.command(name="done")
+@commands.guild_only()
 async def todo_done(ctx, task_id: int = None):
     """Coche une tâche comme terminée."""
     if task_id is None:
@@ -277,6 +314,7 @@ async def todo_done(ctx, task_id: int = None):
 
 
 @todo_group.command(name="folders")
+@commands.guild_only()
 async def todo_folders(ctx):
     """Affiche la liste des dossiers du projet (avec hiérarchie)."""
     data = await api_request("/api/data")
@@ -309,6 +347,7 @@ async def todo_folders(ctx):
 
 
 @todo_group.command(name="help")
+@commands.guild_only()
 async def todo_help(ctx):
     """Affiche l'aide des commandes."""
     embed = discord.Embed(
@@ -335,7 +374,7 @@ if __name__ == "__main__":
         sys.exit(1)
 
     if token.isdigit():
-        print(f"\n❌ ERREUR : Le token '{token}' semble être un Client ID / Application ID (chiffres uniquement).")
+        print("\n❌ ERREUR : La valeur fournie semble être un Client ID / Application ID (chiffres uniquement).")
         print("👉 Le Token de Bot est une clé secrète longue (ex: MTA2ND... ou MTI0...).\n")
         print("Obtenez-le sur : https://discord.com/developers/applications > Votre Application > 'Bot' > 'Reset Token'.\n")
         sys.exit(1)
@@ -346,14 +385,12 @@ if __name__ == "__main__":
         print("=======================================================")
         print("Pour lancer ce bot, obtenez un token sur https://discord.com/developers/applications")
         print("puis lancez :")
-        print("    python3 discord_bot.py --token \"votre_token_ici\"")
-        print("ou :")
         print("    export DISCORD_BOT_TOKEN=\"votre_token_ici\"")
         print("    python3 discord_bot.py\n")
-        
-        # Invite interactive si le terminal est interactif
+
+        # Invite interactive masquée (sans écho du secret dans le terminal)
         try:
-            val = input("Ou collez votre Token de Bot ici (laissez vide pour quitter) : ").strip().strip("'\"")
+            val = getpass.getpass("Ou collez votre Token de Bot ici (saisie masquée, vide pour quitter) : ").strip().strip("'\"")
             if val:
                 token = val
             else:

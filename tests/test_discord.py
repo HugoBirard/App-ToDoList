@@ -13,29 +13,37 @@ from backend.discord import (
 
 class TestDiscordIntegration(unittest.TestCase):
     def test_webhook_url_validation(self):
-        # Valid URLs
-        valid_url = "https://discord.com/api/webhooks/123456789/abcdefghijklmnopqrstuvwxyz"
+        # Valid URLs (17-20 digit snowflake ID + 30-128 char token)
+        valid_token = "abcdefghijklmnopqrstuvwxyz0123456789_ABCD"
+        valid_url = f"https://discord.com/api/webhooks/123456789012345678/{valid_token}"
         self.assertTrue(is_valid_discord_webhook(valid_url))
-        self.assertTrue(is_valid_discord_webhook("https://discordapp.com/api/webhooks/123/token"))
-        self.assertTrue(is_valid_discord_webhook("https://canary.discord.com/api/webhooks/123/token"))
+        self.assertTrue(is_valid_discord_webhook(f"https://discordapp.com/api/webhooks/123456789012345678/{valid_token}"))
+        self.assertTrue(is_valid_discord_webhook(f"https://canary.discord.com/api/webhooks/123456789012345678/{valid_token}"))
 
-        # Invalid URLs (SSRF protection)
+        # Invalid URLs (SSRF / path traversal / malformed protection)
         self.assertFalse(is_valid_discord_webhook(""))
         self.assertFalse(is_valid_discord_webhook(None))
-        self.assertFalse(is_valid_discord_webhook("http://discord.com/api/webhooks/123/abc"))  # Non-HTTPS
-        self.assertFalse(is_valid_discord_webhook("https://evil.com/api/webhooks/123/abc"))
+        self.assertFalse(is_valid_discord_webhook(f"http://discord.com/api/webhooks/123456789012345678/{valid_token}"))  # Non-HTTPS
+        self.assertFalse(is_valid_discord_webhook(f"https://evil.com/api/webhooks/123456789012345678/{valid_token}"))
         self.assertFalse(is_valid_discord_webhook("https://discord.com/other/path"))
         self.assertFalse(is_valid_discord_webhook("file:///etc/passwd"))
+        self.assertFalse(is_valid_discord_webhook(f"https://discord.com:8443/api/webhooks/123456789012345678/{valid_token}"))
+        self.assertFalse(is_valid_discord_webhook(f"https://user:pass@discord.com/api/webhooks/123456789012345678/{valid_token}"))
+        self.assertFalse(is_valid_discord_webhook(f"https://discord.com/api/webhooks/123456789012345678/{valid_token}?wait=true"))
+        self.assertFalse(is_valid_discord_webhook(f"https://discord.com/api/webhooks/123456789012345678/{valid_token}#frag"))
+        self.assertFalse(is_valid_discord_webhook("https://discord.com/api/webhooks/123456789012345678/../../users/@me"))
 
-    @patch("backend.discord.urllib.request.urlopen")
-    def test_send_test_message_success(self, mock_urlopen):
+    @patch("backend.discord.urllib.request.build_opener")
+    def test_send_test_message_success(self, mock_build_opener):
         mock_resp = MagicMock()
         mock_resp.status = 204
         mock_resp.__enter__.return_value = mock_resp
-        mock_urlopen.return_value = mock_resp
+        mock_opener = MagicMock()
+        mock_opener.open.return_value = mock_resp
+        mock_build_opener.return_value = mock_opener
 
         ok, msg = send_test_message(
-            "https://discord.com/api/webhooks/12345/abcdef",
+            "https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyz0123456789_ABCD",
             author_name="Hugo"
         )
         self.assertTrue(ok)
