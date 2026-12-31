@@ -18,6 +18,7 @@ from .services import TodoService
 from .discord import send_test_message
 from .updater import check_for_updates, apply_update
 from .linking import link_manager, decode_pairing_code
+from .telemetry import track_feature
 
 logger = logging.getLogger("todolist.http")
 
@@ -566,6 +567,7 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
             # POST /api/folders
             if path == "/api/folders":
                 folder = self.service.create_folder(payload)
+                track_feature("folder.create")
                 self.send_json(folder, status=201)
                 return
 
@@ -576,6 +578,7 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
                     self.send_json({"error": "Le titre est requis"}, status=400)
                     return
                 task = self.service.create_task(payload)
+                track_feature("task.create")
                 self.send_json(task, status=201)
                 return
 
@@ -585,6 +588,7 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
                 if folder_id is not None:
                     folder_id = self.parse_id(folder_id)
                 self.service.clear_completed(folder_id)
+                track_feature("task.clear_completed")
                 self.send_json({"success": True})
                 return
 
@@ -804,6 +808,7 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
                     return
                 updated = self.service.update_task(task_id, payload)
                 if updated:
+                    track_feature("task.complete" if payload.get("completed") else "task.update")
                     self.send_json(updated)
                 else:
                     self.send_json({"error": "Tâche introuvable"}, status=404)

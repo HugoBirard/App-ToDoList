@@ -19,6 +19,7 @@ from http.server import ThreadingHTTPServer
 from backend.config import DEFAULT_PORT
 from backend.database import init_db
 from backend.handlers import TodoRequestHandler
+from backend.telemetry import track_feature
 from backend.window import launch_app_window, install_desktop_shortcuts
 
 logging.basicConfig(
@@ -69,6 +70,7 @@ def main():
     server_instance = None
 
     try:
+        track_feature("app.launch")
         if is_server_ready(app_url):
             print(f"Serveur ToDoList déjà actif sur {app_url}.")
         else:
