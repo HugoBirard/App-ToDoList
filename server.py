@@ -29,8 +29,10 @@ def run_server(port=DEFAULT_PORT, host="127.0.0.1", token=None, open_window=Fals
     """Démarre le serveur HTTP et initialise la base de données."""
     init_db()
 
-    # Configuration de l'authentification par jeton si exposé sur le réseau
-    if host != "127.0.0.1":
+    # Configuration de l'authentification par jeton et isolation hôte si exposé sur le réseau
+    is_shared = host not in ("127.0.0.1", "::1", "localhost")
+    TodoRequestHandler.is_shared_link_server = is_shared
+    if is_shared:
         active_token = token or os.environ.get("TODOLIST_TOKEN") or secrets.token_urlsafe(24)
         TodoRequestHandler.api_token = active_token
     else:

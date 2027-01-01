@@ -6,6 +6,7 @@ Lie les requêtes HTTP entrantes aux méthodes du TodoService de façon robuste 
 import base64
 import hmac
 import importlib
+import ipaddress
 import json
 import logging
 import os
@@ -42,6 +43,9 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
         "/api/sync/status",
         "/api/system/update-status",
         "/api/system/apply-update",
+        "/api/upload/background",
+        "/api/network/info",
+        "/api/discord/test",
         "/api/link/host/status",
         "/api/link/host/start",
         "/api/link/host/stop",
@@ -55,6 +59,14 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         self.service = TodoService(db_path=self.db_path)
         super().__init__(*args, directory=STATIC_DIR, **kwargs)
+
+    def setup(self):
+        super().setup()
+        try:
+            if self.connection:
+                self.connection.settimeout(30.0)
+        except Exception:
+            pass
 
     def _hot_reload_backend_modules(self):
         """Recharge à chaud les modules backend et applique les migrations SQLite après une mise à jour 1-clic."""
@@ -95,13 +107,83 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
         return DEFAULT_PORT
 
     def _is_local_client(self):
-        """Vérifie si la requête provient de la machine hôte elle-même (jamais via serveur partagé/tunnel)."""
+        """Vérifie si la requête provient de la machine hôte elle-même (jamais via serveur partagé/tunnel/proxy)."""
         if getattr(self, "is_shared_link_server", False):
             return False
+        headers = getattr(self, "headers", None)
+        if headers:
+            for proxy_hdr in ("X-Forwarded-For", "Forwarded", "CF-Connecting-IP"):
+                if headers.get(proxy_hdr):
+                    return False
         if not self.client_address:
             return False
         client_ip = self.client_address[0]
         return client_ip in ("127.0.0.1", "::1", "localhost")
+
+    def _is_host_allowed(self, host_header):
+        """Valide l'en-tête Host pour prévenir les attaques par DNS rebinding."""
+        if host_header is None:
+            return True
+        raw = str(host_header).strip().lower()
+        if not raw:
+            return False
+        try:
+            parsed = urllib.parse.urlparse(f"http://{raw}")
+            hostname = (parsed.hostname or "").lower()
+            if parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:
+                return False
+        except ValueError:
+            return False
+        if not hostname:
+            return False
+
+        if hostname in ("127.0.0.1", "localhost", "::1"):
+            return True
+
+        try:
+            if hostname in {ip.lower() for ip in get_lan_ips()}:
+                return True
+        except Exception:
+            pass
+
+        try:
+            for orig in get_extra_allowed_origins():
+                o_host = (urllib.parse.urlparse(orig).hostname or "").lower()
+                if o_host and hostname == o_host:
+                    return True
+        except Exception:
+            pass
+
+        if getattr(self, "is_shared_link_server", False):
+            try:
+                t_url = link_manager.tunnel_url
+                if t_url:
+                    t_host = (urllib.parse.urlparse(t_url).hostname or "").lower()
+                    if t_host and hostname == t_host:
+                        return True
+            except Exception:
+                pass
+            try:
+                ipaddress.ip_address(hostname)
+                return True
+            except ValueError:
+                pass
+
+        return False
+
+    def _check_host(self):
+        """Rejette les requêtes dont l'en-tête Host n'est pas autorisé (protection DNS rebinding)."""
+        headers = getattr(self, "headers", None)
+        host = headers.get("Host") if headers is not None else None
+        if not self._is_host_allowed(host):
+            self.send_json({"error": "En-tête Host non autorisé"}, status=403)
+            return False
+        return True
+
+    def list_directory(self, path):
+        """Interdit le listing des répertoires statiques (403 Forbidden)."""
+        self.send_error(403, "Directory listing forbidden")
+        return None
 
     def _check_auth(self):
         """Vérifie le jeton d'authentification partagé si configuré."""
@@ -120,17 +202,20 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
         allowed = {
             f"http://127.0.0.1:{port}",
             f"http://localhost:{port}",
+            f"http://[::1]:{port}",
             f"http://127.0.0.1:{DEFAULT_PORT}",
             f"http://localhost:{DEFAULT_PORT}",
+            f"http://[::1]:{DEFAULT_PORT}",
         }
-        try:
-            for ip in get_lan_ips():
-                allowed.add(f"http://{ip}:{port}")
-                allowed.add(f"http://{ip}:{DEFAULT_PORT}")
-            allowed.update(get_extra_allowed_origins())
-            allowed.update(link_manager.get_active_origins())
-        except Exception:
-            pass
+        if getattr(self, "is_shared_link_server", False):
+            try:
+                for ip in get_lan_ips():
+                    allowed.add(f"http://{ip}:{port}")
+                    allowed.add(f"http://{ip}:{DEFAULT_PORT}")
+                allowed.update(get_extra_allowed_origins())
+                allowed.update(link_manager.get_active_origins())
+            except Exception:
+                pass
         return allowed
 
     def _is_origin_allowed(self, origin):
@@ -143,17 +228,75 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
         # Sur le serveur de partage authentifié, autoriser aussi l'app locale d'un autre PC (quel que soit son port local)
         if getattr(self, "is_shared_link_server", False):
             parsed = urllib.parse.urlparse(clean)
-            if parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost"):
+            if parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost", "::1"):
                 return True
         return False
 
     def _check_origin(self):
-        """Rejette les requêtes d'écriture dont l'en-tête Origin est spécifié mais non autorisé."""
+        """Rejette les requêtes d'écriture cross-site ou dont l'en-tête Origin n'est pas autorisé."""
+        sec_fetch_site = str(self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+        if sec_fetch_site == "cross-site":
+            self.send_json({"error": "Requête cross-site interdite"}, status=403)
+            return False
         origin = self.headers.get("Origin")
         if origin and not self._is_origin_allowed(origin):
             self.send_json({"error": "Origine non autorisée"}, status=403)
             return False
         return True
+
+    def _check_json_content_type(self):
+        """Exige Content-Type: application/json sur les requêtes POST/PUT contenant un corps."""
+        try:
+            content_length = int(self.headers.get("Content-Length", 0))
+        except (ValueError, TypeError):
+            content_length = 0
+        if content_length > 0:
+            ct = str(self.headers.get("Content-Type") or "").strip().lower()
+            if not ct.startswith("application/json"):
+                self.send_json({"error": "Content-Type application/json requis"}, status=415)
+                return False
+        return True
+
+    @staticmethod
+    def _is_api_path(path):
+        """Détecte de façon défensive toute route visant l'API."""
+        parts = [p for p in path.strip("/").split("/") if p]
+        return path.startswith("/api/") or path == "/api" or (bool(parts) and parts[0] == "api")
+
+    def _extract_safe_path(self):
+        """Extrait le chemin de requête en rejetant tout multi-slash (//, ///, ////) ou netloc implicite."""
+        raw_line = getattr(self, "raw_requestline", None)
+        if raw_line:
+            try:
+                line_str = raw_line.decode("iso-8859-1") if isinstance(raw_line, (bytes, bytearray)) else str(raw_line)
+                req_parts = line_str.strip().split()
+                if len(req_parts) >= 2:
+                    raw_target = req_parts[1].split("?", 1)[0].split("#", 1)[0]
+                    if "//" in raw_target or not raw_target.startswith("/"):
+                        return None
+            except Exception:
+                return None
+        raw_path = self.path.split("?", 1)[0].split("#", 1)[0]
+        if "//" in raw_path or not raw_path.startswith("/"):
+            return None
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.netloc or "//" in parsed.path:
+            return None
+        return parsed.path
+
+    def _is_safe_static_path(self):
+        """Vérifie que le fichier statique résolu (après résolution des liens symboliques) reste dans STATIC_DIR."""
+        fs_path = self.translate_path(self.path)
+        static_root = os.path.normcase(os.path.realpath(STATIC_DIR))
+        real_target = os.path.normcase(os.path.realpath(fs_path))
+        return real_target == static_root or real_target.startswith(static_root + os.sep)
+
+    def send_head(self):
+        """Bloque toute traversée par lien symbolique hors de STATIC_DIR avant de servir un fichier statique."""
+        if not self._is_safe_static_path():
+            self.send_error(403, "Forbidden")
+            return None
+        return super().send_head()
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
@@ -164,7 +307,7 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http: https:; frame-ancestors 'none'"
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http: https:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
         )
         super().end_headers()
 
@@ -196,7 +339,7 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
             return None
 
     def parse_body(self):
-        """Parse le corps JSON de la requête avec limitation stricte de taille."""
+        """Parse le corps JSON de la requête avec limitation stricte de taille (objet JSON requis)."""
         try:
             content_length = int(self.headers.get("Content-Length", 0))
         except (ValueError, TypeError):
@@ -211,11 +354,20 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
 
         try:
             raw_body = self.rfile.read(content_length).decode("utf-8")
-            return json.loads(raw_body)
+            parsed = json.loads(raw_body)
         except (json.JSONDecodeError, UnicodeDecodeError):
-            return {}
+            raise ValueError("Corps JSON invalide")
+
+        if not isinstance(parsed, dict):
+            raise ValueError("Le corps JSON doit être un objet")
+        return parsed
 
     def do_OPTIONS(self):
+        if not self._check_host():
+            return
+        if self._extract_safe_path() is None:
+            self.send_json({"error": "Chemin invalide"}, status=400)
+            return
         origin = self.headers.get("Origin")
         if origin and not self._is_origin_allowed(origin):
             self.send_response(403)
@@ -230,12 +382,58 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
         self.end_headers()
 
+    def do_HEAD(self):
+        try:
+            headers = getattr(self, "headers", None)
+            host = headers.get("Host") if headers is not None else None
+            if not self._is_host_allowed(host):
+                self.send_response(403)
+                self.end_headers()
+                return
+
+            parsed_path = self._extract_safe_path()
+            if parsed_path is None:
+                self.send_response(400)
+                self.end_headers()
+                return
+
+            if self._is_api_path(parsed_path):
+                if self.api_token:
+                    auth_header = self.headers.get("Authorization", "")
+                    sent = auth_header.removeprefix("Bearer ").strip() if auth_header.startswith("Bearer ") else auth_header.strip()
+                    if not (sent and hmac.compare_digest(sent, self.api_token)):
+                        self.send_response(401)
+                        self.end_headers()
+                        return
+                if parsed_path in self.LOCAL_ONLY_ROUTES and not self._is_local_client():
+                    self.send_response(403)
+                    self.end_headers()
+                    return
+                self.send_response(405)
+                self.end_headers()
+                return
+
+            if not self._is_safe_static_path():
+                self.send_response(403)
+                self.end_headers()
+                return
+
+            super().do_HEAD()
+        except Exception:
+            logger.exception("Erreur sur %s %s", self.command, self.path)
+            self.send_response(500)
+            self.end_headers()
+
     def do_GET(self):
         try:
-            parsed = urllib.parse.urlparse(self.path)
-            path = parsed.path
+            if not self._check_host():
+                return
+            path = self._extract_safe_path()
+            if path is None:
+                self.send_json({"error": "Chemin invalide"}, status=400)
+                return
 
-            if path.startswith("/api/"):
+            if self._is_api_path(path):
                 if not self._check_auth():
                     return
                 if path in self.LOCAL_ONLY_ROUTES and not self._is_local_client():
@@ -334,6 +532,10 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
                 })
                 return
 
+            if not self._is_safe_static_path():
+                self.send_error(403, "Forbidden")
+                return
+
             super().do_GET()
         except Exception:
             logger.exception("Erreur sur %s %s", self.command, self.path)
@@ -341,13 +543,20 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         try:
-            parsed = urllib.parse.urlparse(self.path)
-            path = parsed.path
+            if not self._check_host():
+                return
+            path = self._extract_safe_path()
+            if path is None:
+                self.send_json({"error": "Chemin invalide"}, status=400)
+                return
 
             if not self._check_origin():
                 return
 
-            if path.startswith("/api/"):
+            if not self._check_json_content_type():
+                return
+
+            if self._is_api_path(path):
                 if not self._check_auth():
                     return
                 if path in self.LOCAL_ONLY_ROUTES and not self._is_local_client():
@@ -439,7 +648,13 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
                 if not name:
                     self.send_json({"error": "Le nom du salon est requis"}, status=400)
                     return
-                salon = self.service.create_salon(payload)
+                salon_payload = payload
+                if not self._is_local_client():
+                    salon_payload = {
+                        k: v for k, v in payload.items()
+                        if k not in ("discord_webhook_url", "discord_enabled", "discord_author_name")
+                    }
+                salon = self.service.create_salon(salon_payload)
                 self.send_json(salon, status=201)
                 return
 
@@ -459,6 +674,9 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
 
             # POST /api/salons/<id>/export-file
             if len(parts) == 4 and parts[0] == "api" and parts[1] == "salons" and parts[3] == "export-file":
+                if not self._is_local_client():
+                    self.send_json({"error": "Action réservée à la machine hôte"}, status=403)
+                    return
                 salon_id = self.parse_id(parts[2])
                 if not salon_id:
                     self.send_json({"error": "Identifiant de salon invalide"}, status=400)
@@ -515,6 +733,9 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
 
             # POST /api/salons/<id>/discord/test
             if len(parts) == 5 and parts[0] == "api" and parts[1] == "salons" and parts[3] == "discord" and parts[4] == "test":
+                if not self._is_local_client():
+                    self.send_json({"error": "Action réservée à la machine hôte"}, status=403)
+                    return
                 salon_id = self.parse_id(parts[2])
                 if not salon_id:
                     self.send_json({"error": "Identifiant de salon invalide"}, status=400)
@@ -677,35 +898,49 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
             # POST /api/upload/background (Upload d'image personnalisée de fond)
             if path == "/api/upload/background":
                 raw_image = payload.get("image") or ""
-                if not raw_image:
+                if not raw_image or not isinstance(raw_image, str):
                     self.send_json({"error": "Aucune image fournie"}, status=400)
                     return
 
-                # Découper le préfixe data URL
-                # Ex: data:image/jpeg;base64,...
-                ext = "jpg"
                 if "," in raw_image:
-                    header, base64_data = raw_image.split(",", 1)
-                    if "image/png" in header:
-                        ext = "png"
-                    elif "image/webp" in header:
-                        ext = "webp"
+                    _, base64_data = raw_image.split(",", 1)
                 else:
                     base64_data = raw_image
 
                 try:
-                    img_bytes = base64.b64decode(base64_data)
+                    img_bytes = base64.b64decode(base64_data, validate=True)
                 except Exception:
-                    self.send_json({"error": "Format d'encodage base64 invalide"}, status=400)
-                    return
+                    try:
+                        img_bytes = base64.b64decode(base64_data)
+                    except Exception:
+                        self.send_json({"error": "Format d'encodage base64 invalide"}, status=400)
+                        return
 
                 if len(img_bytes) > 5 * 1024 * 1024:
                     self.send_json({"error": "L'image dépasse la limite de 5 Mo"}, status=413)
                     return
 
+                # Validation stricte des magic bytes (JPEG, PNG ou WebP uniquement)
+                if img_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+                    ext = "png"
+                elif img_bytes.startswith(b"\xff\xd8\xff"):
+                    ext = "jpg"
+                elif len(img_bytes) >= 12 and img_bytes[:4] == b"RIFF" and img_bytes[8:12] == b"WEBP":
+                    ext = "webp"
+                else:
+                    self.send_json({"error": "Format d'image non supporté (PNG, JPEG ou WebP requis)"}, status=400)
+                    return
+
                 # Sauvegarder dans static/assets/
                 is_folder_scope = payload.get("scope") == "folder"
-                folder_id = payload.get("folder_id")
+                raw_folder_id = payload.get("folder_id")
+                folder_id = None
+                if raw_folder_id is not None and raw_folder_id != "":
+                    folder_id = self.parse_id(raw_folder_id)
+                    if not folder_id:
+                        self.send_json({"error": "Identifiant de dossier invalide"}, status=400)
+                        return
+
                 timestamp = int(time.time() * 1000)
 
                 if is_folder_scope and folder_id:
@@ -715,9 +950,15 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
                 else:
                     target_filename = f"custom-background.{ext}"
 
-                target_path = os.path.join(STATIC_DIR, "assets", target_filename)
-                os.makedirs(os.path.dirname(target_path), exist_ok=True)
-                with open(target_path, "wb") as f:
+                assets_dir = os.path.realpath(os.path.join(STATIC_DIR, "assets"))
+                target_path = os.path.join(assets_dir, target_filename)
+                real_target = os.path.realpath(target_path)
+                if not os.path.normcase(real_target).startswith(os.path.normcase(assets_dir) + os.sep):
+                    self.send_json({"error": "Chemin cible invalide"}, status=400)
+                    return
+
+                os.makedirs(assets_dir, exist_ok=True)
+                with open(real_target, "wb") as f:
                     f.write(img_bytes)
 
                 relative_url = f"/assets/{target_filename}?t={timestamp}"
@@ -745,13 +986,20 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
 
     def do_PUT(self):
         try:
-            parsed = urllib.parse.urlparse(self.path)
-            path = parsed.path
+            if not self._check_host():
+                return
+            path = self._extract_safe_path()
+            if path is None:
+                self.send_json({"error": "Chemin invalide"}, status=400)
+                return
 
             if not self._check_origin():
                 return
 
-            if path.startswith("/api/"):
+            if not self._check_json_content_type():
+                return
+
+            if self._is_api_path(path):
                 if not self._check_auth():
                     return
                 if path in self.LOCAL_ONLY_ROUTES and not self._is_local_client():
@@ -763,6 +1011,9 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
 
             # PUT /api/settings
             if path == "/api/settings":
+                if not self._is_local_client():
+                    self.send_json({"error": "Action réservée à la machine hôte"}, status=403)
+                    return
                 settings = self.service.update_settings(payload)
                 self.send_json(settings)
                 return
@@ -773,7 +1024,13 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
                 if not salon_id:
                     self.send_json({"error": "Identifiant de salon invalide"}, status=400)
                     return
-                updated = self.service.update_salon(salon_id, payload)
+                salon_payload = payload
+                if not self._is_local_client():
+                    salon_payload = {
+                        k: v for k, v in payload.items()
+                        if k not in ("discord_webhook_url", "discord_enabled", "discord_author_name")
+                    }
+                updated = self.service.update_salon(salon_id, salon_payload)
                 if updated:
                     self.send_json(updated)
                 else:
@@ -825,13 +1082,17 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
 
     def do_DELETE(self):
         try:
-            parsed = urllib.parse.urlparse(self.path)
-            path = parsed.path
+            if not self._check_host():
+                return
+            path = self._extract_safe_path()
+            if path is None:
+                self.send_json({"error": "Chemin invalide"}, status=400)
+                return
 
             if not self._check_origin():
                 return
 
-            if path.startswith("/api/"):
+            if self._is_api_path(path):
                 if not self._check_auth():
                     return
                 if path in self.LOCAL_ONLY_ROUTES and not self._is_local_client():

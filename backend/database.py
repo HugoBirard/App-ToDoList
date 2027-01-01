@@ -5,25 +5,36 @@ Gère les tables, clés étrangères et migrations de schéma automatiques.
 
 import os
 import sqlite3
-from .config import DATA_DIR, DB_PATH, get_current_db_path
+from .config import DATA_DIR, DB_PATH, get_current_db_path, _secure_mkdir, _secure_chmod
+
+
+def _secure_db_files(target_path):
+    """Applique des permissions 0o600 aux fichiers SQLite (principal + WAL/SHM) sur POSIX."""
+    for candidate in (target_path, f"{target_path}-wal", f"{target_path}-shm", f"{target_path}-journal"):
+        _secure_chmod(candidate, 0o600)
 
 
 def get_connection(db_path=None):
     """Retourne une connexion SQLite configurée avec accès par nom de colonne et mode WAL concurrent."""
     target_path = db_path or get_current_db_path()
-    os.makedirs(os.path.dirname(target_path), exist_ok=True)
+    parent_dir = os.path.dirname(target_path)
+    if parent_dir:
+        _secure_mkdir(parent_dir, 0o700)
     conn = sqlite3.connect(target_path, timeout=30.0)
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA busy_timeout = 30000")
     conn.row_factory = sqlite3.Row
+    _secure_db_files(target_path)
     return conn
 
 
 def init_db(db_path=None):
     """Initialise le schéma de la base et applique les migrations si nécessaire."""
     target_path = db_path or get_current_db_path()
-    os.makedirs(os.path.dirname(target_path), exist_ok=True)
+    parent_dir = os.path.dirname(target_path)
+    if parent_dir:
+        _secure_mkdir(parent_dir, 0o700)
     conn = get_connection(target_path)
     cursor = conn.cursor()
 
@@ -206,6 +217,7 @@ def init_db(db_path=None):
 
     conn.commit()
     conn.close()
+    _secure_db_files(target_path)
 
 
 def _seed_default_data(cursor):

@@ -6,6 +6,7 @@ Exécute les requêtes de manière asynchrone pour ne jamais bloquer l'interface
 
 import json
 import logging
+import re
 import ssl
 import threading
 import urllib.error
@@ -14,6 +15,17 @@ import urllib.request
 from datetime import datetime, timezone
 
 logger = logging.getLogger("todolist.discord")
+
+_DISCORD_WEBHOOK_PATH_RE = re.compile(r"^/api/webhooks/\d{17,20}/[A-Za-z0-9_-]{30,128}$")
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Bloque toute redirection HTTP afin de prévenir les contournements SSRF."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(
+            req.full_url, code, f"Redirection HTTP refusée ({code})", headers, fp
+        )
 
 DISCORD_BLURPLE = 0x5865F2
 DISCORD_GREEN = 0x10B981
@@ -39,17 +51,22 @@ def is_valid_discord_webhook(url: str) -> bool:
     clean_url = clean_webhook_url(url)
     if not clean_url:
         return False
-    parsed = urllib.parse.urlparse(clean_url)
+    try:
+        parsed = urllib.parse.urlparse(clean_url)
+    except ValueError:
+        return False
     if parsed.scheme != "https":
+        return False
+    if parsed.username or parsed.password or parsed.port is not None:
+        return False
+    if parsed.query or parsed.fragment:
         return False
     hostname = (parsed.hostname or "").lower()
     if hostname not in ("discord.com", "discordapp.com", "canary.discord.com", "ptb.discord.com"):
         return False
-    if not parsed.path.startswith("/api/webhooks/"):
+    if parsed.netloc.lower() != hostname:
         return False
-    # Doit contenir id et token
-    parts = [p for p in parsed.path.split("/") if p]
-    return len(parts) >= 4 and parts[0] == "api" and parts[1] == "webhooks"
+    return bool(_DISCORD_WEBHOOK_PATH_RE.match(parsed.path))
 
 
 def send_discord_payload(webhook_url: str, payload: dict, async_mode: bool = True) -> tuple[bool, str]:
@@ -74,14 +91,18 @@ def send_discord_payload(webhook_url: str, payload: dict, async_mode: bool = Tru
                 },
                 method="POST"
             )
-            # Contexte SSL standard sécurisé
+            # Contexte SSL standard sécurisé + désactivation stricte des redirections HTTP
             ssl_ctx = ssl.create_default_context()
             try:
                 import certifi
                 ssl_ctx.load_verify_locations(cafile=certifi.where())
             except Exception:
                 pass
-            with urllib.request.urlopen(req, timeout=10, context=ssl_ctx) as resp:
+            opener = urllib.request.build_opener(
+                _NoRedirectHandler(),
+                urllib.request.HTTPSHandler(context=ssl_ctx),
+            )
+            with opener.open(req, timeout=10) as resp:
                 status = resp.status
                 return status in (200, 204), f"Succès ({status})"
         except urllib.error.HTTPError as e:

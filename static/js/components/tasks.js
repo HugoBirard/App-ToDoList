@@ -135,8 +135,9 @@ export function renderTasks() {
     const prioClass = !task.completed && (task.priority === 'urgent' || task.priority === 'high')
       ? ` prio-${task.priority}`
       : '';
+    const safeTaskId = escapeHtml(String(task.id ?? ''));
     item.className = `task-item ${task.completed ? 'completed' : ''}${prioClass}`;
-    item.id = `task-${task.id}`;
+    item.id = `task-${safeTaskId}`;
 
     const dueDateHtml = formatDueDateBadge(task.due_date, Boolean(task.completed));
 
@@ -165,7 +166,8 @@ export function renderTasks() {
 
     let progressWidgetHtml = '';
     if (task.has_progress) {
-      const currentProg = task.completed ? 100 : (task.progress || 0);
+      const parsedProg = task.completed ? 100 : parseInt(task.progress, 10);
+      const currentProg = Number.isFinite(parsedProg) ? Math.min(100, Math.max(0, parsedProg)) : 0;
       progressWidgetHtml = `
         <div class="task-progress-box">
           <input 
@@ -176,10 +178,10 @@ export function renderTasks() {
             step="5"
             value="${currentProg}"
             style="--prog: ${currentProg}%;"
-            id="prog-slider-${task.id}"
+            id="prog-slider-${safeTaskId}"
             title="Ajustez la progression (100% = fait)"
           >
-          <span class="task-progress-val" id="prog-val-${task.id}">${currentProg}%</span>
+          <span class="task-progress-val" id="prog-val-${safeTaskId}">${currentProg}%</span>
           <div class="task-progress-btns">
             <button type="button" class="progress-quick-btn btn-step" title="+25%">+25%</button>
             <button type="button" class="progress-quick-btn btn-100" title="Marquer à 100% (Fait)">100%</button>
@@ -198,14 +200,14 @@ export function renderTasks() {
         <input 
           type="checkbox" 
           class="task-checkbox" 
-          id="chk-${task.id}"
+          id="chk-${safeTaskId}"
           ${task.completed ? 'checked' : ''} 
           title="Marquer comme ${task.completed ? 'à faire' : 'terminée'}"
         >
       </div>
 
       <div class="task-content">
-        <span class="task-title" id="title-${task.id}" title="Double-cliquez pour renommer rapidement">${escapeHtml(task.title)}</span>
+        <span class="task-title" id="title-${safeTaskId}" title="Double-cliquez pour renommer rapidement">${escapeHtml(task.title)}</span>
         ${progressWidgetHtml}
         <div class="task-meta">
           ${folderBadgeHtml}

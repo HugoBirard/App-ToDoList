@@ -5,6 +5,7 @@ Lanceur autonome de fenêtre native GTK3 + WebKit2 dans un processus dédié (fa
 import sys
 import os
 import sqlite3
+import urllib.parse
 
 APP_NAME = "ToDoList"
 
@@ -38,11 +39,31 @@ def parse_titlebar_arg(args):
     return None
 
 
+def _is_valid_local_url(url):
+    """Valide que l'URL de la fenêtre pointe exclusivement vers http://127.0.0.1:<port> ou http://localhost:<port>."""
+    if not isinstance(url, str):
+        return False
+    if not (url.startswith("http://127.0.0.1:") or url.startswith("http://localhost:")):
+        return False
+    try:
+        parsed = urllib.parse.urlparse(url)
+        return (
+            parsed.scheme == "http"
+            and parsed.hostname in ("127.0.0.1", "localhost")
+            and parsed.port is not None
+        )
+    except ValueError:
+        return False
+
+
 def main():
     if len(sys.argv) < 2:
         sys.exit(1)
 
     url = sys.argv[1]
+    if not _is_valid_local_url(url):
+        sys.stderr.write("URL locale invalide (seuls http://127.0.0.1:<port> et http://localhost:<port> sont autorisés).\n")
+        sys.exit(1)
 
     cli_style = parse_titlebar_arg(sys.argv[1:])
     env_style = os.environ.get("TODOLIST_TITLEBAR")

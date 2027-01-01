@@ -14,6 +14,7 @@ import sys
 import os
 import json
 import sqlite3
+import urllib.parse
 
 APP_NAME = "ToDoList"
 
@@ -1110,14 +1111,16 @@ def parse_titlebar_arg(args):
 
 
 def extract_primary_hex_color(bg_str):
-    """Extrait une couleur hexadécimale propre d'une chaîne (#090a0d ou linear-gradient(...))."""
-    if not bg_str:
+    """Extrait et valide une couleur hexadécimale #RRGGBB propre d'une chaîne (#090a0d ou linear-gradient(...))."""
+    if not bg_str or not isinstance(bg_str, str):
         return "#08090c"
-    bg_clean = bg_str.strip()
-    if bg_clean.startswith("#"):
-        return bg_clean[:7]
     import re
-    match = re.search(r"#[0-9a-fA-F]{6}", bg_clean)
+    bg_clean = bg_str.strip()
+    if re.fullmatch(r"#[0-9a-fA-F]{6}", bg_clean):
+        return bg_clean
+    if re.fullmatch(r"#[0-9a-fA-F]{3}", bg_clean):
+        return f"#{bg_clean[1] * 2}{bg_clean[2] * 2}{bg_clean[3] * 2}"
+    match = re.search(r"#[0-9a-fA-F]{6}\b", bg_clean)
     if match:
         return match.group(0)
     return "#08090c"
@@ -1415,11 +1418,31 @@ def generate_css(style_name, custom_bg=None):
     return base_css
 
 
+def _is_valid_local_url(url):
+    """Valide que l'URL de la fenêtre pointe exclusivement vers http://127.0.0.1:<port> ou http://localhost:<port>."""
+    if not isinstance(url, str):
+        return False
+    if not (url.startswith("http://127.0.0.1:") or url.startswith("http://localhost:")):
+        return False
+    try:
+        parsed = urllib.parse.urlparse(url)
+        return (
+            parsed.scheme == "http"
+            and parsed.hostname in ("127.0.0.1", "localhost")
+            and parsed.port is not None
+        )
+    except ValueError:
+        return False
+
+
 def main():
     if len(sys.argv) < 2:
         sys.exit(1)
 
     url = sys.argv[1]
+    if not _is_valid_local_url(url):
+        sys.stderr.write("URL locale invalide (seuls http://127.0.0.1:<port> et http://localhost:<port> sont autorisés).\n")
+        sys.exit(1)
 
     # Détermination du style de départ :
     # 1. Argument CLI (--titlebar glass)

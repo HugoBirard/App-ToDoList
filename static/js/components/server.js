@@ -201,7 +201,8 @@ function renderDevicesList(devices) {
   container.innerHTML = lastKnownDevices.map(d => {
     const roleTag = d.is_host ? '<span class="link-role-badge host">Hôte</span>' : '<span class="link-role-badge">Lié</span>';
     const plat = d.platform ? ` · ${escapeHtml(d.platform)}` : '';
-    const ago = d.seconds_ago <= 3 ? 'à l\'instant' : `il y a ${d.seconds_ago}s`;
+    const safeSeconds = Math.max(0, parseInt(d.seconds_ago, 10) || 0);
+    const ago = safeSeconds <= 3 ? 'à l\'instant' : `il y a ${escapeHtml(String(safeSeconds))}s`;
     return `
       <div class="link-device-row">
         <span class="link-online-dot"></span>
@@ -342,18 +343,18 @@ async function connectToTarget(url, token, name = '', showDialog = true) {
 }
 
 /**
- * Détecte un lien de liaison automatique /?pair=TDL1:... à l'ouverture de l'app/navigateur.
+ * Détecte un lien de liaison automatique /#pair=TDL1:... ou /?pair=TDL1:... à l'ouverture de l'app/navigateur.
  */
 export async function handleAutoPairFromUrl(loadDataCallback) {
   activeLoadDataCallback = loadDataCallback || activeLoadDataCallback;
-  const params = new URLSearchParams(window.location.search);
-  const rawPair = params.get('pair');
+  const hashParams = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
+  const searchParams = new URLSearchParams(window.location.search);
+  const rawPair = hashParams.get('pair') || searchParams.get('pair');
   if (!rawPair) return false;
 
-  // Nettoyer immédiatement le token de l'URL (historique propre & sécurisé)
+  // Nettoyer immédiatement le token de l'URL (hash et query)
   try {
-    const cleanUrl = `${window.location.pathname}${window.location.hash || ''}`;
-    window.history.replaceState({}, document.title, cleanUrl);
+    window.history.replaceState({}, document.title, window.location.pathname);
   } catch { /* ignore */ }
 
   const decoded = decodePairingCode(rawPair);
@@ -362,8 +363,12 @@ export async function handleAutoPairFromUrl(loadDataCallback) {
     return false;
   }
 
-  // Si on ouvre le lien directement sur le serveur partagé (ex: téléphone sur http://192.168.x.x:4849/?pair=...),
-  // on stocke le token et on utilise l'origine courante (ou decoded.url).
+  // Demander une confirmation explicite avant de connecter l'application à un serveur distant
+  const confirmMsg = `Voulez-vous connecter ToDoList au serveur distant suivant ?\n\nNom : ${decoded.name || 'Inconnu'}\nURL : ${decoded.url}`;
+  if (!window.confirm(confirmMsg)) {
+    return false;
+  }
+
   const targetUrl = decoded.url;
   const ok = await connectToTarget(targetUrl, decoded.token, decoded.name, true);
   return ok;

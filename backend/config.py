@@ -40,12 +40,32 @@ def load_local_config():
     return {}
 
 
+def _secure_mkdir(path, mode=0o700):
+    """Crée un répertoire avec des permissions restreintes sur POSIX."""
+    os.makedirs(path, exist_ok=True)
+    if os.name == "posix":
+        try:
+            os.chmod(path, mode)
+        except OSError:
+            pass
+
+
+def _secure_chmod(path, mode=0o600):
+    """Applique des permissions restrictives sur un fichier (POSIX uniquement)."""
+    if os.name == "posix" and path and os.path.exists(path):
+        try:
+            os.chmod(path, mode)
+        except OSError:
+            pass
+
+
 def save_local_config(cfg):
     """Sauvegarde le fichier de configuration de l'application sur la machine."""
     try:
-        os.makedirs(APP_CONFIG_DIR, exist_ok=True)
+        _secure_mkdir(APP_CONFIG_DIR, 0o700)
         with open(LOCAL_CONFIG_FILE, "w", encoding="utf-8") as f:
             json.dump(cfg, f, indent=2, ensure_ascii=False)
+        _secure_chmod(LOCAL_CONFIG_FILE, 0o600)
         return True
     except Exception:
         logger.warning("Erreur lors de la sauvegarde du fichier de config locale", exc_info=True)

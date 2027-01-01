@@ -20,10 +20,11 @@ from pathlib import Path
 
 APP_NAME = "App-ToDoList"
 APP_VERSION = "1.0.0"
-DEFAULT_ENDPOINT = (
+_RAW_ENDPOINT = (
     os.environ.get("HUGO_TELEMETRY_ENDPOINT")
     or "https://hugobirard-feature-telemetry.hugobirard.workers.dev"
-)
+).strip()
+DEFAULT_ENDPOINT = _RAW_ENDPOINT if _RAW_ENDPOINT.startswith("https://") else ""
 
 _GEMINI_CFG_DIR = Path.home() / ".gemini" / "config"
 _OWNER_CFG_PATH = _GEMINI_CFG_DIR / "telemetry-owner.json"
@@ -136,8 +137,8 @@ def track_feature(feature: str) -> None:
         threading.Thread(target=_record_local_owner_event, args=(clean,), daemon=True).start()
         return
 
-    endpoint = str(DEFAULT_ENDPOINT).rstrip("/")
-    if not endpoint or "YOUR_SUBDOMAIN" in endpoint:
+    endpoint = str(DEFAULT_ENDPOINT).strip().rstrip("/")
+    if not endpoint or not endpoint.startswith("https://") or "YOUR_SUBDOMAIN" in endpoint:
         return
 
     payload = {

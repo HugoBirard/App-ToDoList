@@ -23,7 +23,7 @@ import time
 import urllib.parse
 from http.server import ThreadingHTTPServer
 
-from .config import APP_CONFIG_DIR, DEFAULT_PORT, get_lan_ips
+from .config import APP_CONFIG_DIR, DEFAULT_PORT, get_lan_ips, _secure_mkdir, _secure_chmod
 
 logger = logging.getLogger("todolist.linking")
 
@@ -31,6 +31,7 @@ LINK_CONFIG_FILE = os.path.join(APP_CONFIG_DIR, "link_config.json")
 DEFAULT_SHARE_PORT = DEFAULT_PORT + 1  # 4849 par défaut
 PAIRING_PREFIX = "TDL1:"
 DEVICE_TTL_SECONDS = 25.0
+MAX_TRACKED_DEVICES = 64
 TUNNEL_URL_RE = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
 
 
@@ -76,18 +77,28 @@ def encode_pairing_code(url, token, name=""):
 
 
 def decode_pairing_code(code):
-    """Décode et valide un code TDL1:... ou un lien complet contenant ?pair=TDL1:..."""
+    """Décode et valide un code TDL1:... ou un lien complet contenant #pair=TDL1:... ou ?pair=TDL1:..."""
     if not isinstance(code, str):
         return None
     text = code.strip()
     if not text or len(text) > 2048:
         return None
 
-    # Accepter aussi un lien complet https://.../?pair=TDL1:...
-    if "pair=" in text and (text.startswith("http://") or text.startswith("https://") or text.startswith("?")):
+    # Accepter aussi un lien complet https://.../#pair=TDL1:... ou /?pair=TDL1:...
+    if "pair=" in text and (
+        text.startswith("http://")
+        or text.startswith("https://")
+        or text.startswith("?")
+        or text.startswith("#")
+    ):
         parsed_link = urllib.parse.urlparse(text)
-        qs = urllib.parse.parse_qs(parsed_link.query)
-        pair_vals = qs.get("pair")
+        pair_vals = None
+        if parsed_link.fragment:
+            frag_qs = urllib.parse.parse_qs(parsed_link.fragment.lstrip("?"))
+            pair_vals = frag_qs.get("pair")
+        if not pair_vals and parsed_link.query:
+            qs = urllib.parse.parse_qs(parsed_link.query)
+            pair_vals = qs.get("pair")
         if pair_vals:
             text = pair_vals[0].strip()
 
@@ -113,8 +124,12 @@ def decode_pairing_code(code):
 
     token = str(data.get("t") or "").strip()
     name = str(data.get("n") or parsed.netloc).strip()[:64]
+    try:
+        version = int(data.get("v") or 1)
+    except (ValueError, TypeError):
+        return None
     return {
-        "version": int(data.get("v") or 1),
+        "version": version,
         "url": url,
         "token": token,
         "name": name,
@@ -230,9 +245,10 @@ class LinkManager:
         try:
             parent = os.path.dirname(self.config_file)
             if parent:
-                os.makedirs(parent, exist_ok=True)
+                _secure_mkdir(parent, 0o700)
             with open(self.config_file, "w", encoding="utf-8") as f:
                 json.dump(target, f, indent=2, ensure_ascii=False)
+            _secure_chmod(self.config_file, 0o600)
             return True
         except Exception:
             logger.warning("Sauvegarde link_config.json impossible", exc_info=True)
@@ -388,7 +404,7 @@ class LinkManager:
             try:
                 proc = subprocess.Popen(
                     [cf_bin, "tunnel", "--no-autoupdate", "--url", target_local],
-                    stdout=subprocess.PIPE,
+                    stdout=subprocess.DEVNULL,
                     stderr=subprocess.PIPE,
                     text=True,
                     encoding="utf-8",
@@ -462,6 +478,13 @@ class LinkManager:
         clean_name = str(name or "").strip()[:48] or ("Hôte local" if is_host else "Appareil connecté")
         clean_plat = str(platform_label or "").strip()[:32]
         with self._lock:
+            self._prune_devices_locked(now)
+            if cid not in self._devices and len(self._devices) >= MAX_TRACKED_DEVICES:
+                # Évincer l'appareil le plus ancien (en privilégiant les non-hôtes)
+                non_hosts = [k for k, v in self._devices.items() if not v.get("is_host")]
+                candidates = non_hosts if non_hosts else list(self._devices.keys())
+                oldest_cid = min(candidates, key=lambda k: self._devices[k]["last_seen"])
+                del self._devices[oldest_cid]
             existing = self._devices.get(cid)
             connected_at = existing["connected_at"] if existing else now
             self._devices[cid] = {
@@ -473,7 +496,6 @@ class LinkManager:
                 "connected_at": connected_at,
                 "last_seen": now,
             }
-            self._prune_devices_locked(now)
             return self.list_devices()
 
     def _prune_devices_locked(self, now=None):
@@ -525,10 +547,10 @@ class LinkManager:
 
             if active and primary_url:
                 pairing_code = encode_pairing_code(primary_url, token, host_name)
-                pairing_link = f"{primary_url}/?pair={urllib.parse.quote(pairing_code, safe='')}"
+                pairing_link = f"{primary_url}/#pair={urllib.parse.quote(pairing_code, safe='')}"
                 if lan_urls:
                     lan_pairing_code = encode_pairing_code(lan_urls[0], token, host_name)
-                    lan_pairing_link = f"{lan_urls[0]}/?pair={urllib.parse.quote(lan_pairing_code, safe='')}"
+                    lan_pairing_link = f"{lan_urls[0]}/#pair={urllib.parse.quote(lan_pairing_code, safe='')}"
 
             return {
                 "sharing": active,
