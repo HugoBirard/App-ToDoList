@@ -51,6 +51,12 @@ ALLOWED_SALON_SETTING_KEYS = {
 MAX_IMPORT_DECOMPRESSED_BYTES = 2 * 1024 * 1024
 MAX_IMPORT_FOLDERS = 200
 MAX_IMPORT_TASKS = 5000
+MAX_IMPORT_SETTINGS = 100
+MAX_IMPORT_SETTING_KEY_LEN = 64
+MAX_IMPORT_SETTING_VAL_LEN = 4096
+MAX_REORDER_FOLDERS = 500
+MAX_PRESENCE_SALONS = 256
+MAX_PRESENCE_CLIENTS_PER_SALON = 64
 
 
 def _is_within_dir(path, root):
@@ -244,21 +250,55 @@ class TodoService:
             return self._shared_versions.get((self.db_path, salon_id), 1)
 
     def record_presence(self, salon_id, client_id, client_name="Membre"):
-        """Enregistre l'activité d'un membre sur un salon pour le comptage en ligne."""
+        """Enregistre l'activité d'un membre sur un salon pour le comptage en ligne (avec bornes anti-OOM)."""
         if not salon_id or not client_id:
             return
+        safe_salon_id = _safe_int(salon_id, default=None)
+        if safe_salon_id is None or safe_salon_id <= 0:
+            return
+        safe_client_id = str(client_id).strip()[:64]
+        if not safe_client_id:
+            return
+
+        # Vérifier que le salon existe réellement en base
+        conn = self._conn()
+        try:
+            cursor = conn.cursor()
+            cursor.execute("SELECT 1 FROM salons WHERE id = ?", (safe_salon_id,))
+            if not cursor.fetchone():
+                return
+        finally:
+            conn.close()
+
         now = time.time()
         db_k = self.db_path
         with self._presence_lock:
             # Un client ne peut être en ligne que sur un seul salon à la fois pour cette base
             for (d, s_id), clients in list(self._shared_presence.items()):
-                if d == db_k and s_id != salon_id and client_id in clients:
-                    del clients[client_id]
+                if d == db_k:
+                    if s_id != safe_salon_id and safe_client_id in clients:
+                        del clients[safe_client_id]
+                    if not clients:
+                        del self._shared_presence[(d, s_id)]
 
-            k = (db_k, salon_id)
+            k = (db_k, safe_salon_id)
             if k not in self._shared_presence:
+                salons_for_db = [key for key in self._shared_presence if key[0] == db_k]
+                if len(salons_for_db) >= MAX_PRESENCE_SALONS:
+                    # Évincer le salon le plus ancien
+                    oldest_key = min(
+                        salons_for_db,
+                        key=lambda key: max((c["last_seen"] for c in self._shared_presence[key].values()), default=0),
+                    )
+                    del self._shared_presence[oldest_key]
                 self._shared_presence[k] = {}
-            self._shared_presence[k][client_id] = {
+
+            clients = self._shared_presence[k]
+            if safe_client_id not in clients and len(clients) >= MAX_PRESENCE_CLIENTS_PER_SALON:
+                oldest_cid = min(clients, key=lambda cid: clients[cid]["last_seen"])
+                del clients[oldest_cid]
+
+            clients[safe_client_id] = {
                 "last_seen": now,
                 "name": str(client_name)[:50]
             }
@@ -268,11 +308,18 @@ class TodoService:
         now = time.time()
         k = (self.db_path, salon_id)
         with self._presence_lock:
-            clients = self._shared_presence.get(k, {})
+            clients = self._shared_presence.get(k)
+            if not clients:
+                if k in self._shared_presence:
+                    del self._shared_presence[k]
+                return 0
             expired = [cid for cid, info in clients.items() if now - info["last_seen"] > timeout]
             for cid in expired:
                 del clients[cid]
-            return len(clients)
+            count = len(clients)
+            if count == 0:
+                del self._shared_presence[k]
+            return count
 
     def get_all_salons_active_counts(self, timeout=12.0):
         """Retourne un dictionnaire {salon_id: count} pour tous les salons."""
@@ -285,7 +332,10 @@ class TodoService:
                     expired = [cid for cid, info in clients.items() if now - info["last_seen"] > timeout]
                     for cid in expired:
                         del clients[cid]
-                    res[s_id] = len(clients)
+                    if not clients:
+                        del self._shared_presence[(d, s_id)]
+                    else:
+                        res[s_id] = len(clients)
         return res
 
     def get_all_data(self):
@@ -744,135 +794,136 @@ class TodoService:
             return None
 
         conn = self._conn()
-        cursor = conn.cursor()
+        try:
+            cursor = conn.cursor()
 
-        salon_id = target_salon_id
-        if salon_id:
-            cursor.execute("SELECT id FROM salons WHERE id = ?", (salon_id,))
-            if not cursor.fetchone():
-                salon_id = None
+            salon_id = target_salon_id
+            if salon_id:
+                cursor.execute("SELECT id FROM salons WHERE id = ?", (salon_id,))
+                if not cursor.fetchone():
+                    salon_id = None
 
-        raw_name = (
-            incoming_salon.get("name")
-            or data.get("salon_name")
-            or data.get("name")
-            or (data.get("salon") if isinstance(data.get("salon"), str) else None)
-            or incoming_salon.get("title")
-            or data.get("title")
-            or "Salon Partagé"
-        )
-        name = str(raw_name).strip()[:100]
-        if not name:
-            name = "Salon Partagé"
+            raw_name = (
+                incoming_salon.get("name")
+                or data.get("salon_name")
+                or data.get("name")
+                or (data.get("salon") if isinstance(data.get("salon"), str) else None)
+                or incoming_salon.get("title")
+                or data.get("title")
+                or "Salon Partagé"
+            )
+            name = str(raw_name).strip()[:100]
+            if not name:
+                name = "Salon Partagé"
 
-        incoming_uid = (
-            incoming_salon.get("uid")
-            or data.get("salon_uid")
-            or data.get("uid")
-        )
-        if incoming_uid:
-            incoming_uid = str(incoming_uid).strip()
-
-        # Si aucun salon cible n'a été spécifié (action Rejoindre / Importer un salon) :
-        # Empêcher de rejoindre plusieurs fois le même salon sur le même PC,
-        # sauf si l'utilisateur a précédemment quitté/supprimé ce salon.
-        if not salon_id:
-            existing_row = None
+            incoming_uid = (
+                incoming_salon.get("uid")
+                or data.get("salon_uid")
+                or data.get("uid")
+            )
             if incoming_uid:
-                cursor.execute("SELECT * FROM salons WHERE uid = ? AND uid != ''", (incoming_uid,))
-                existing_row = cursor.fetchone()
+                incoming_uid = str(incoming_uid).strip()
 
-            # Si non trouvé par UID, vérification stricte par nom (insensible à la casse)
-            if not existing_row and name:
-                cursor.execute("SELECT * FROM salons WHERE LOWER(TRIM(name)) = LOWER(TRIM(?))", (name,))
-                existing_row = cursor.fetchone()
+            # Si aucun salon cible n'a été spécifié (action Rejoindre / Importer un salon) :
+            # Empêcher de rejoindre plusieurs fois le même salon sur le même PC,
+            # sauf si l'utilisateur a précédemment quitté/supprimé ce salon.
+            if not salon_id:
+                existing_row = None
+                if incoming_uid:
+                    cursor.execute("SELECT * FROM salons WHERE uid = ? AND uid != ''", (incoming_uid,))
+                    existing_row = cursor.fetchone()
 
-            if existing_row:
-                existing_id = existing_row["id"]
-                conn.close()
-                existing_salon = self.get_salon(existing_id)
-                if existing_salon:
-                    existing_salon["already_joined"] = True
-                    existing_salon["message"] = f"Vous avez déjà rejoint le salon « {existing_salon['name']} »."
-                    return existing_salon
+                # Si non trouvé par UID, vérification stricte par nom (insensible à la casse)
+                if not existing_row and name:
+                    cursor.execute("SELECT * FROM salons WHERE LOWER(TRIM(name)) = LOWER(TRIM(?))", (name,))
+                    existing_row = cursor.fetchone()
 
-            icon = str(
-                incoming_salon.get("icon")
-                or data.get("icon")
-                or "folder"
-            )[:50]
+                if existing_row:
+                    existing_id = existing_row["id"]
+                    existing_salon = self.get_salon(existing_id)
+                    if existing_salon:
+                        existing_salon["already_joined"] = True
+                        existing_salon["message"] = f"Vous avez déjà rejoint le salon « {existing_salon['name']} »."
+                        return existing_salon
 
-            raw_color = (
-                incoming_salon.get("color")
-                or data.get("color")
-                or "#4f46e5"
-            )
-            color = _safe_color(raw_color, default="#4f46e5")
+                icon = str(
+                    incoming_salon.get("icon")
+                    or data.get("icon")
+                    or "folder"
+                )[:50]
 
-            raw_desc = (
-                incoming_salon.get("description")
-                or data.get("description")
-                or ""
-            )
-            desc = str(raw_desc).strip()[:300]
+                raw_color = (
+                    incoming_salon.get("color")
+                    or data.get("color")
+                    or "#4f46e5"
+                )
+                color = _safe_color(raw_color, default="#4f46e5")
 
-            import uuid
-            new_uid = incoming_uid or f"sal_{uuid.uuid4().hex[:16]}"
+                raw_desc = (
+                    incoming_salon.get("description")
+                    or data.get("description")
+                    or ""
+                )
+                desc = str(raw_desc).strip()[:300]
 
-            cursor.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM salons")
-            next_pos = cursor.fetchone()[0]
-            cursor.execute("""
-                INSERT INTO salons (uid, name, icon, color, description, position)
-                VALUES (?, ?, ?, ?, ?, ?)
-            """, (new_uid, name, icon, color, desc, next_pos))
+                import uuid
+                new_uid = incoming_uid or f"sal_{uuid.uuid4().hex[:16]}"
+
+                cursor.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM salons")
+                next_pos = cursor.fetchone()[0]
+                cursor.execute("""
+                    INSERT INTO salons (uid, name, icon, color, description, position)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                """, (new_uid, name, icon, color, desc, next_pos))
+                conn.commit()
+                salon_id = cursor.lastrowid
+
+            folder_id_map = {}
+            for f in incoming_folders:
+                if not isinstance(f, dict):
+                    continue
+                old_id = f.get("id")
+                fname = str(f.get("name") or "Dossier").strip()[:100]
+                ficon = str(f.get("icon") or "folder")[:50]
+                fcol = _safe_color(f.get("color"), default="#4f46e5")
+                f_reset = 1 if f.get("auto_reset_weekly") else 0
+                f_bg_type = _safe_bg_type(f.get("bg_type"), default="default")
+                f_bg1 = _safe_bg_value(f.get("bg_color1"), f_bg_type)
+                f_bg2 = _safe_color(f.get("bg_color2"), default="") if f.get("bg_color2") else ""
+                f_angle = _safe_int(f.get("bg_angle", 135), default=135, min_val=0, max_val=360)
+
+                cursor.execute("""
+                    INSERT INTO folders (salon_id, name, icon, color, auto_reset_weekly, bg_type, bg_color1, bg_color2, bg_angle)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (salon_id, fname, ficon, fcol, f_reset, f_bg_type, f_bg1, f_bg2, f_angle))
+                conn.commit()
+                new_fid = cursor.lastrowid
+                if isinstance(old_id, (int, str)) and not isinstance(old_id, bool):
+                    folder_id_map[old_id] = new_fid
+
+            for t in incoming_tasks:
+                if not isinstance(t, dict):
+                    continue
+                old_fid = t.get("folder_id")
+                new_fid = folder_id_map.get(old_fid) if isinstance(old_fid, (int, str)) and not isinstance(old_fid, bool) else None
+                if not new_fid and folder_id_map:
+                    new_fid = next(iter(folder_id_map.values()))
+
+                title = str(t.get("title") or "Tâche sans titre").strip()[:500]
+                completed = 1 if t.get("completed") else 0
+                has_prog = 1 if t.get("has_progress") else 0
+                prog = _safe_int(t.get("progress", 0), default=0, min_val=0, max_val=100)
+                prio = _safe_priority(t.get("priority", "normal"))
+                due = str(t.get("due_date"))[:30] if t.get("due_date") else None
+
+                cursor.execute("""
+                    INSERT INTO tasks (folder_id, title, completed, has_progress, progress, priority, due_date)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, (new_fid, title, completed, has_prog, prog, prio, due))
+
             conn.commit()
-            salon_id = cursor.lastrowid
-
-        folder_id_map = {}
-        for f in incoming_folders:
-            if not isinstance(f, dict):
-                continue
-            old_id = f.get("id")
-            fname = str(f.get("name") or "Dossier").strip()[:100]
-            ficon = str(f.get("icon") or "folder")[:50]
-            fcol = _safe_color(f.get("color"), default="#4f46e5")
-            f_reset = 1 if f.get("auto_reset_weekly") else 0
-            f_bg_type = _safe_bg_type(f.get("bg_type"), default="default")
-            f_bg1 = _safe_bg_value(f.get("bg_color1"), f_bg_type)
-            f_bg2 = _safe_color(f.get("bg_color2"), default="") if f.get("bg_color2") else ""
-            f_angle = _safe_int(f.get("bg_angle", 135), default=135, min_val=0, max_val=360)
-
-            cursor.execute("""
-                INSERT INTO folders (salon_id, name, icon, color, auto_reset_weekly, bg_type, bg_color1, bg_color2, bg_angle)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (salon_id, fname, ficon, fcol, f_reset, f_bg_type, f_bg1, f_bg2, f_angle))
-            conn.commit()
-            new_fid = cursor.lastrowid
-            if old_id is not None:
-                folder_id_map[old_id] = new_fid
-
-        for t in incoming_tasks:
-            if not isinstance(t, dict):
-                continue
-            old_fid = t.get("folder_id")
-            new_fid = folder_id_map.get(old_fid)
-            if not new_fid and folder_id_map:
-                new_fid = next(iter(folder_id_map.values()))
-
-            title = str(t.get("title") or "Tâche sans titre").strip()[:500]
-            completed = 1 if t.get("completed") else 0
-            has_prog = 1 if t.get("has_progress") else 0
-            prog = _safe_int(t.get("progress", 0), default=0, min_val=0, max_val=100)
-            prio = _safe_priority(t.get("priority", "normal"))
-            due = str(t.get("due_date"))[:30] if t.get("due_date") else None
-
-            cursor.execute("""
-                INSERT INTO tasks (folder_id, title, completed, has_progress, progress, priority, due_date)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            """, (new_fid, title, completed, has_prog, prog, prio, due))
-
-        conn.commit()
-        conn.close()
+        finally:
+            conn.close()
         self.bump_salon_version(salon_id)
         return self.get_salon(salon_id)
 
@@ -934,6 +985,8 @@ class TodoService:
         """Met à jour l'ordre des dossiers suite à un glisser-déposer."""
         if not isinstance(folder_ids, (list, tuple)):
             return False
+        if len(folder_ids) > MAX_REORDER_FOLDERS:
+            raise ValueError(f"Trop de dossiers à réordonner (max {MAX_REORDER_FOLDERS}).")
         conn = self._conn()
         try:
             cursor = conn.cursor()
@@ -1411,10 +1464,25 @@ class TodoService:
 
     def import_backup(self, payload, mode="merge"):
         """Importe des données depuis un JSON avec option de fusion ou remplacement (préserve la hiérarchie)."""
+        if not isinstance(payload, dict):
+            raise ValueError("Format de sauvegarde invalide (objet attendu).")
         backup_data = payload.get("data", payload)
+        if not isinstance(backup_data, dict):
+            raise ValueError("Format de sauvegarde invalide (section data attendue).")
+
         folders = backup_data.get("folders", [])
         tasks = backup_data.get("tasks", [])
         settings = backup_data.get("settings", {})
+
+        if not isinstance(folders, list) or not isinstance(tasks, list) or not isinstance(settings, dict):
+            raise ValueError("Format de sauvegarde invalide (folders/tasks doivent être des listes, settings un objet).")
+
+        if len(folders) > MAX_IMPORT_FOLDERS:
+            raise ValueError(f"Nombre maximal de dossiers dépassé ({MAX_IMPORT_FOLDERS}).")
+        if len(tasks) > MAX_IMPORT_TASKS:
+            raise ValueError(f"Nombre maximal de tâches dépassé ({MAX_IMPORT_TASKS}).")
+        if len(settings) > MAX_IMPORT_SETTINGS:
+            raise ValueError(f"Nombre maximal de réglages dépassé ({MAX_IMPORT_SETTINGS}).")
 
         conn = self._conn()
         try:
@@ -1428,7 +1496,9 @@ class TodoService:
             folder_id_map = {}
             pending_parents = []
             for f in folders:
-                name = (f.get("name") or "Dossier importé").strip()[:100]
+                if not isinstance(f, dict):
+                    continue
+                name = str(f.get("name") or "Dossier importé").strip()[:100]
                 icon = str(f.get("icon") or "folder")[:50]
                 color = _safe_color(f.get("color"), default="#4f46e5")
                 auto_reset_weekly = 1 if f.get("auto_reset_weekly") else 0
@@ -1438,6 +1508,8 @@ class TodoService:
                 bg_angle = _safe_int(f.get("bg_angle", 135), default=135, min_val=0, max_val=360)
                 old_id = f.get("id")
                 old_parent_id = f.get("parent_id")
+                valid_old_id = isinstance(old_id, (int, str)) and not isinstance(old_id, bool)
+                valid_old_parent = isinstance(old_parent_id, (int, str)) and not isinstance(old_parent_id, bool)
 
                 existing_id = None
                 if mode == "merge":
@@ -1447,7 +1519,8 @@ class TodoService:
                         existing_id = row["id"]
 
                 if existing_id is not None:
-                    folder_id_map[old_id] = existing_id
+                    if valid_old_id:
+                        folder_id_map[old_id] = existing_id
                 else:
                     cursor.execute(
                         """INSERT INTO folders (name, icon, color, auto_reset_weekly, bg_type, bg_color1, bg_color2, bg_angle) 
@@ -1455,8 +1528,9 @@ class TodoService:
                         (name, icon, color, auto_reset_weekly, bg_type, bg_color1, bg_color2, bg_angle)
                     )
                     new_fid = cursor.lastrowid
-                    folder_id_map[old_id] = new_fid
-                    if old_parent_id is not None:
+                    if valid_old_id:
+                        folder_id_map[old_id] = new_fid
+                    if valid_old_parent:
                         pending_parents.append((new_fid, old_parent_id))
 
             # Passe 2 : restaurer les relations parent_id sans cycle
@@ -1475,12 +1549,15 @@ class TodoService:
             default_folder_id = first_row["id"] if first_row else None
 
             for t in tasks:
+                if not isinstance(t, dict):
+                    continue
                 title = str(t.get("title") or "").strip()[:500]
                 if not title:
                     continue
 
                 old_fid = t.get("folder_id")
-                new_fid = folder_id_map.get(old_fid, default_folder_id)
+                valid_old_fid = isinstance(old_fid, (int, str)) and not isinstance(old_fid, bool)
+                new_fid = folder_id_map.get(old_fid, default_folder_id) if valid_old_fid else default_folder_id
                 completed = 1 if t.get("completed") else 0
                 has_progress = 1 if t.get("has_progress") else 0
                 progress = _safe_int(t.get("progress", 0), default=0, min_val=0, max_val=100)
@@ -1502,16 +1579,20 @@ class TodoService:
                 )
 
             # Réglages
-            if isinstance(settings, dict):
-                for k, v in settings.items():
-                    key = str(k)
-                    if key in INTERNAL_SETTINGS_KEYS:
-                        continue
-                    if key in SENSITIVE_SETTINGS_KEYS and str(v).startswith("••••"):
-                        logger.warning("import_backup: valeur masquée ignorée pour la clé sensible '%s'", key)
-                        continue
-                    val = _safe_main_background(v) if key == "main_background" else str(v)
-                    cursor.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, val))
+            for k, v in settings.items():
+                if not isinstance(k, str) or len(k) > MAX_IMPORT_SETTING_KEY_LEN:
+                    continue
+                key = k.strip()
+                if not key or key in INTERNAL_SETTINGS_KEYS:
+                    continue
+                raw_val = str(v)
+                if len(raw_val) > MAX_IMPORT_SETTING_VAL_LEN:
+                    raise ValueError(f"Valeur de réglage trop longue pour '{key}' (max {MAX_IMPORT_SETTING_VAL_LEN} caractères).")
+                if key in SENSITIVE_SETTINGS_KEYS and raw_val.startswith("••••"):
+                    logger.warning("import_backup: valeur masquée ignorée pour la clé sensible '%s'", key)
+                    continue
+                val = _safe_main_background(raw_val) if key == "main_background" else raw_val
+                cursor.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, val))
 
             self._bump_revision(cursor)
             conn.commit()

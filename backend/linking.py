@@ -31,6 +31,7 @@ LINK_CONFIG_FILE = os.path.join(APP_CONFIG_DIR, "link_config.json")
 DEFAULT_SHARE_PORT = DEFAULT_PORT + 1  # 4849 par défaut
 PAIRING_PREFIX = "TDL1:"
 DEVICE_TTL_SECONDS = 25.0
+MAX_TRACKED_DEVICES = 64
 TUNNEL_URL_RE = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
 
 
@@ -123,8 +124,12 @@ def decode_pairing_code(code):
 
     token = str(data.get("t") or "").strip()
     name = str(data.get("n") or parsed.netloc).strip()[:64]
+    try:
+        version = int(data.get("v") or 1)
+    except (ValueError, TypeError):
+        return None
     return {
-        "version": int(data.get("v") or 1),
+        "version": version,
         "url": url,
         "token": token,
         "name": name,
@@ -399,7 +404,7 @@ class LinkManager:
             try:
                 proc = subprocess.Popen(
                     [cf_bin, "tunnel", "--no-autoupdate", "--url", target_local],
-                    stdout=subprocess.PIPE,
+                    stdout=subprocess.DEVNULL,
                     stderr=subprocess.PIPE,
                     text=True,
                     encoding="utf-8",
@@ -473,6 +478,13 @@ class LinkManager:
         clean_name = str(name or "").strip()[:48] or ("Hôte local" if is_host else "Appareil connecté")
         clean_plat = str(platform_label or "").strip()[:32]
         with self._lock:
+            self._prune_devices_locked(now)
+            if cid not in self._devices and len(self._devices) >= MAX_TRACKED_DEVICES:
+                # Évincer l'appareil le plus ancien (en privilégiant les non-hôtes)
+                non_hosts = [k for k, v in self._devices.items() if not v.get("is_host")]
+                candidates = non_hosts if non_hosts else list(self._devices.keys())
+                oldest_cid = min(candidates, key=lambda k: self._devices[k]["last_seen"])
+                del self._devices[oldest_cid]
             existing = self._devices.get(cid)
             connected_at = existing["connected_at"] if existing else now
             self._devices[cid] = {
@@ -484,7 +496,6 @@ class LinkManager:
                 "connected_at": connected_at,
                 "last_seen": now,
             }
-            self._prune_devices_locked(now)
             return self.list_devices()
 
     def _prune_devices_locked(self, now=None):

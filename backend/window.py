@@ -23,13 +23,26 @@ def log(message):
         pass
 
 
+def _desktop_quote_exec(path_str):
+    """Échappe et met entre guillemets un chemin pour la clé Exec d'un fichier .desktop (spec XDG)."""
+    escaped = (
+        str(path_str)
+        .replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("`", "\\`")
+        .replace("$", "\\$")
+    )
+    return f'"{escaped}"'
+
+
 def install_desktop_shortcuts(force=False):
     """Installe le lanceur .desktop et les icônes dans le système (sans surcharger chaque démarrage)."""
     if sys.platform == "win32":
         return
     local_apps = os.path.expanduser("~/.local/share/applications")
     target = os.path.join(local_apps, "todolist.desktop")
-    expected_exec = f"Exec={os.path.join(BASE_DIR, 'start.sh')}"
+    quoted_exec = _desktop_quote_exec(os.path.join(BASE_DIR, "start.sh"))
+    expected_exec = f"Exec={quoted_exec}"
 
     if not force and os.path.exists(target):
         try:
@@ -62,7 +75,7 @@ Type=Application
 Name={APP_NAME}
 GenericName=Gestionnaire de tâches
 Comment=Gestionnaire de ToDoList local et persistant avec dossiers
-Exec={os.path.join(BASE_DIR, 'start.sh')}
+Exec={quoted_exec}
 Icon={ICON_PNG}
 Path={BASE_DIR}
 Terminal=false

@@ -6,6 +6,7 @@ Masquage de secrets Discord, Protection contre les injections XSS/CSS et limitat
 
 import base64
 import hmac
+import http.client
 import json
 import os
 import socket
@@ -497,6 +498,116 @@ class SecurityTestCase(unittest.TestCase):
         decoded_hash = decode_pairing_code(f"https://demo.trycloudflare.com/#pair={code}")
         self.assertIsNotNone(decoded_hash)
         self.assertEqual(decoded_hash["token"], "tok123")
+
+    # ------------------------------------------------------------------------
+    # 🔴 PASS-2 REGRESSION TESTS
+    # ------------------------------------------------------------------------
+
+    def _raw_http_status(self, method, raw_path, body=None, headers=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            hdrs = dict(headers or {})
+            payload = None
+            if body is not None:
+                payload = json.dumps(body).encode("utf-8")
+                hdrs.setdefault("Content-Type", "application/json")
+            conn.request(method, raw_path, body=payload, headers=hdrs)
+            resp = conn.getresponse()
+            resp.read()
+            return resp.status
+        finally:
+            conn.close()
+
+    def test_multi_slash_path_auth_bypass_blocked(self):
+        """Les chemins bruts avec doubles/multiples slashs (////api/salons/1/export, //api/data, ///api/data) doivent être rejetés en 400 (jamais 200)."""
+        self.assertEqual(self._raw_http_status("GET", "////api/salons/1/export"), 400)
+        self.assertEqual(self._raw_http_status("GET", "///api/salons/1/export"), 400)
+        self.assertEqual(self._raw_http_status("GET", "//api/data"), 400)
+        self.assertEqual(self._raw_http_status("GET", "/api//data"), 400)
+        self.assertEqual(self._raw_http_status("POST", "////api/tasks", {"title": "Bypass"}), 400)
+        self.assertEqual(self._raw_http_status("PUT", "//api/tasks/1", {"title": "Bypass"}), 400)
+        self.assertEqual(self._raw_http_status("DELETE", "//api/tasks/1"), 400)
+        self.assertEqual(self._raw_http_status("OPTIONS", "//api/data"), 400)
+
+    def test_remote_salon_discord_test_and_webhook_stripping(self):
+        """POST /api/salons/<id>/discord/test doit retourner 403 pour un client non-local et les webhooks sont ignorés sur création/édition distante."""
+        remote_headers = {
+            "Authorization": f"Bearer {self.secret_token}",
+            "X-Forwarded-For": "203.0.113.10",
+        }
+        status_test, _, _ = self._request(
+            "POST",
+            "/api/salons/1/discord/test",
+            {"webhook_url": "https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyz0123456789_ABCD"},
+            headers=remote_headers,
+        )
+        self.assertEqual(status_test, 403)
+
+        status_create, created, _ = self._request(
+            "POST",
+            "/api/salons",
+            {
+                "name": "Salon Distant Sécurisé",
+                "discord_webhook_url": "https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyz0123456789_ABCD",
+                "discord_enabled": 1,
+                "discord_author_name": "Attacker",
+            },
+            headers=remote_headers,
+        )
+        self.assertEqual(status_create, 201)
+        self.assertFalse(created.get("discord_webhook_configured"))
+        self.assertEqual(created.get("discord_enabled"), 0)
+
+    def test_head_host_check_and_api_auth(self):
+        """HEAD doit appliquer _check_host (403), bloquer // (400) et exiger l'auth sur /api/* (401)."""
+        self.assertEqual(self._raw_http_status("HEAD", "/", headers={"Host": "evil.attacker.com:4848"}), 403)
+        self.assertEqual(self._raw_http_status("HEAD", "/api/data"), 401)
+        self.assertEqual(self._raw_http_status("HEAD", "////api/salons/1/export"), 400)
+        self.assertEqual(self._raw_http_status("HEAD", "//api/data"), 400)
+
+    def test_cross_site_fetch_and_non_json_content_type_rejected(self):
+        """Sec-Fetch-Site: cross-site (403) et Content-Type non-JSON sur POST avec corps (415) doivent être rejetés."""
+        headers_xs = {
+            "Authorization": f"Bearer {self.secret_token}",
+            "Sec-Fetch-Site": "cross-site",
+        }
+        status_xs, _, _ = self._request("POST", "/api/tasks", {"title": "CSRF"}, headers=headers_xs)
+        self.assertEqual(status_xs, 403)
+
+        req = urllib.request.Request(
+            f"{self.base_url}/api/tasks",
+            data=b'{"title":"NoJsonCT"}',
+            method="POST",
+            headers={
+                "Authorization": f"Bearer {self.secret_token}",
+                "Content-Type": "text/plain",
+            },
+        )
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(req)
+        self.assertEqual(ctx.exception.code, 415)
+        ctx.exception.close()
+
+    def test_import_backup_limits_and_unhashable_ids(self):
+        """import_backup doit rejeter les dépassements de quotas et tolérer les id non-hashables."""
+        service = TodoService(self.db_path)
+
+        with self.assertRaises(ValueError):
+            service.import_backup({"folders": [{"name": f"F{i}"} for i in range(201)], "tasks": [], "settings": {}})
+
+        with self.assertRaises(ValueError):
+            service.import_backup({"folders": [], "tasks": [{"title": f"T{i}"} for i in range(5001)], "settings": {}})
+
+        with self.assertRaises(ValueError):
+            service.import_backup({"folders": [], "tasks": [], "settings": {f"k{i}": "v" for i in range(101)}})
+
+        # Unhashable id / folder_id ne doit pas lever TypeError
+        res = service.import_backup({
+            "folders": [{"id": ["bad"], "parent_id": {"bad": 1}, "name": "Dossier Safe"}],
+            "tasks": [{"folder_id": ["bad"], "title": "Tâche Safe"}],
+            "settings": {},
+        }, mode="merge")
+        self.assertIn("folders", res)
 
 
 if __name__ == "__main__":
