@@ -3,8 +3,8 @@
   --bg-primary: rgba(10, 12, 17, 0.72);
   --bg-secondary: rgba(16, 20, 29, 0.78);
   --bg-tertiary: rgba(30, 36, 52, 0.65);
-  --bg-card: rgba(18, 22, 33, 0.68);
-  --bg-surface: rgba(22, 27, 41, 0.72);
+  --bg-card: rgba(18, 22, 33, 0.80);
+  --bg-surface: rgba(22, 27, 41, 0.78);
   --text-primary: #f8fafc;
   --text-secondary: #cbd5e1;
   --text-muted: #94a3b8;
@@ -577,8 +577,6 @@ body {
   padding: 6px 10px;
   font-size: 0.85rem;
   color: var(--text-secondary);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   transition: var(--transition);
 }
 
@@ -612,8 +610,6 @@ body {
   color: var(--text-primary);
   cursor: pointer;
   transition: var(--transition);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   white-space: nowrap;
 }
 
@@ -893,8 +889,6 @@ select option, optgroup {
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
   padding: 12px 16px;
   gap: 14px;
   transition: var(--transition);
@@ -1081,8 +1075,6 @@ select option, optgroup {
 .btn-secondary {
   background: var(--bg-card);
   border: 1px solid var(--border);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   color: var(--text-primary);
 }
 

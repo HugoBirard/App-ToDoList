@@ -5,13 +5,18 @@
 import { api, getApiBase } from '../api.js';
 import { state } from '../state.js';
 import { showConfirmDialog, showChoiceDialog, showNotificationDialog } from './modals.js';
-import { refreshHostLinkStatus } from './server.js';
+import { refreshHostLinkStatus, isHostSharing } from './server.js';
+
+const FAST_POLL_MS = 2500;
+const LOCAL_POLL_MS = 15000;
 
 let lastKnownMtime = 0;
 let lastKnownRevision = -1;
 let lastKnownTaskCount = -1;
 let lastKnownFolderCount = -1;
 let isSyncing = false;
+let isCustomStorage = false;
+let syncPollTimer = null;
 
 export async function fetchStorageInfo() {
   const info = await api('/api/sync/status');
@@ -22,6 +27,7 @@ export async function fetchStorageInfo() {
 }
 
 export function updateStorageDisplay(info) {
+  isCustomStorage = Boolean(info && info.is_custom);
   const pathText = document.getElementById('sync-current-path-text');
   const badge = document.getElementById('sync-status-badge');
   const statTasks = document.getElementById('sync-stat-tasks');
@@ -326,14 +332,43 @@ export function initSyncUI(loadDataCallback) {
 }
 
 /**
- * Surveillance automatique des modifications distantes en arrière-plan (Multi-PC polling).
+ * Surveillance automatique des modifications distantes en arrière-plan (Multi-PC polling adaptatif).
+ * - 2.5s si serveur distant, base partagée/cloud ou partage réseau actif
+ * - 15s en mode strictement local mono-PC
+ * - En pause lorsque la fenêtre est masquée (document.hidden)
  */
 export function initAutoSyncWatcher(loadDataCallback) {
-  async function checkForUpdates() {
-    if (isSyncing) return;
+  function getPollIntervalMs() {
+    if (Boolean(getApiBase()) || isCustomStorage || isHostSharing()) {
+      return FAST_POLL_MS;
+    }
+    return LOCAL_POLL_MS;
+  }
 
+  function clearPollTimer() {
+    if (syncPollTimer !== null) {
+      clearTimeout(syncPollTimer);
+      syncPollTimer = null;
+    }
+  }
+
+  function scheduleNextPoll() {
+    clearPollTimer();
     if (document.hidden) return;
-    if (document.querySelector('.edit-task-input')) return;
+    syncPollTimer = setTimeout(checkForUpdates, getPollIntervalMs());
+  }
+
+  async function checkForUpdates() {
+    clearPollTimer();
+    if (document.hidden) return;
+    if (isSyncing) {
+      scheduleNextPoll();
+      return;
+    }
+    if (document.querySelector('.edit-task-input')) {
+      scheduleNextPoll();
+      return;
+    }
 
     try {
       isSyncing = true;
@@ -364,12 +399,32 @@ export function initAutoSyncWatcher(loadDataCallback) {
       // Ignorer les erreurs réseau temporaires
     } finally {
       isSyncing = false;
+      scheduleNextPoll();
     }
   }
 
-  setInterval(checkForUpdates, 2500);
-  window.addEventListener('focus', checkForUpdates);
-  document.addEventListener('visibilitychange', () => {
+  // Détecter une base personnalisée/cloud dès le démarrage pour choisir le bon intervalle
+  if (!getApiBase()) {
+    api('/api/sync/status').then(info => {
+      if (info && typeof info.is_custom === 'boolean') {
+        const prev = isCustomStorage;
+        isCustomStorage = info.is_custom;
+        if (prev !== isCustomStorage && !document.hidden) {
+          scheduleNextPoll();
+        }
+      }
+    }).catch(() => {});
+  }
+
+  scheduleNextPoll();
+  window.addEventListener('focus', () => {
     if (!document.hidden) checkForUpdates();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      clearPollTimer();
+    } else {
+      checkForUpdates();
+    }
   });
 }

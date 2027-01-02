@@ -3,9 +3,132 @@ Couche d'accès et d'initialisation de la base de données SQLite.
 Gère les tables, clés étrangères et migrations de schéma automatiques.
 """
 
+import atexit
 import os
 import sqlite3
+import tempfile
+import threading
+import weakref
 from .config import DATA_DIR, DB_PATH, get_current_db_path, _secure_mkdir, _secure_chmod
+
+_INITIALIZED_PATHS = set()
+_INIT_LOCK = threading.Lock()
+_LOCAL = threading.local()
+_POOL_GEN = 0
+_POOL_GEN_BY_PATH = {}
+_IDLE_REGISTRY = {}  # real_path -> list of (weakref_thread, thread_conns_dict, raw_conn)
+_MAX_IDLE_CONNS_PER_DB = 8
+_TEMP_ROOT_NORM = os.path.normcase(os.path.realpath(tempfile.gettempdir()))
+
+
+def _is_windows_temp_path(real_path):
+    """Sur Windows, évite de garder un handle persistant ouvert sur les répertoires temporaires (WinError 32)."""
+    if os.name != "nt":
+        return False
+    norm = os.path.normcase(real_path)
+    return norm == _TEMP_ROOT_NORM or norm.startswith(_TEMP_ROOT_NORM + os.sep)
+
+
+def _current_pool_gen(real_path):
+    return (_POOL_GEN, _POOL_GEN_BY_PATH.get(real_path, 0))
+
+
+class _PooledConnection:
+    """Wrapper léger autour d'une connexion SQLite réutilisable par thread.
+    .close() annule toute transaction en cours et remet la connexion en cache au lieu de la fermer."""
+
+    __slots__ = ("_conn", "_closed", "_path", "_gen", "_poolable")
+
+    def __init__(self, conn, real_path, gen, poolable=True):
+        self._conn = conn
+        self._closed = False
+        self._path = real_path
+        self._gen = gen
+        self._poolable = poolable
+
+    def close(self):
+        if self._closed:
+            return
+        self._closed = True
+        raw_conn = self._conn
+        try:
+            if raw_conn.in_transaction:
+                raw_conn.rollback()
+        except sqlite3.Error:
+            try:
+                raw_conn.close()
+            except Exception:
+                pass
+            return
+
+        if self._poolable:
+            conns = getattr(_LOCAL, "conns", None)
+            if conns is None:
+                conns = {}
+                _LOCAL.conns = conns
+            stale_to_close = []
+            cached_ok = False
+            cur_thread_ref = weakref.ref(threading.current_thread())
+            with _INIT_LOCK:
+                entries = _IDLE_REGISTRY.get(self._path)
+                if entries:
+                    alive_entries = []
+                    for t_ref, t_conns, r_conn in entries:
+                        t_obj = t_ref()
+                        if t_obj is None or not t_obj.is_alive():
+                            if t_conns.get(self._path) is r_conn:
+                                t_conns.pop(self._path, None)
+                            stale_to_close.append(r_conn)
+                        else:
+                            alive_entries.append((t_ref, t_conns, r_conn))
+                    if alive_entries:
+                        _IDLE_REGISTRY[self._path] = alive_entries
+                    else:
+                        _IDLE_REGISTRY.pop(self._path, None)
+
+                if (
+                    self._path in _INITIALIZED_PATHS
+                    and self._gen == _current_pool_gen(self._path)
+                    and self._path not in conns
+                ):
+                    entries = _IDLE_REGISTRY.setdefault(self._path, [])
+                    while len(entries) >= _MAX_IDLE_CONNS_PER_DB:
+                        _, old_conns, old_conn = entries.pop(0)
+                        if old_conns.get(self._path) is old_conn:
+                            old_conns.pop(self._path, None)
+                        stale_to_close.append(old_conn)
+                    conns[self._path] = raw_conn
+                    entries.append((cur_thread_ref, conns, raw_conn))
+                    cached_ok = True
+
+            for old_conn in stale_to_close:
+                try:
+                    old_conn.close()
+                except Exception:
+                    pass
+            if cached_ok:
+                return
+
+        try:
+            raw_conn.close()
+        except Exception:
+            pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        if exc_type is None:
+            self._conn.commit()
+        else:
+            try:
+                self._conn.rollback()
+            except sqlite3.Error:
+                pass
+        return False
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
 
 
 def _secure_db_files(target_path):
@@ -14,24 +137,104 @@ def _secure_db_files(target_path):
         _secure_chmod(candidate, 0o600)
 
 
+def close_thread_connections(path=None):
+    """Ferme les connexions SQLite mises en cache (thread courant et pool inactif) et invalide l'initialisation."""
+    global _POOL_GEN
+    to_close = []
+    with _INIT_LOCK:
+        if path is None:
+            _POOL_GEN += 1
+            _INITIALIZED_PATHS.clear()
+            for entries in _IDLE_REGISTRY.values():
+                for _, thread_conns, raw_conn in entries:
+                    thread_conns.clear()
+                    to_close.append(raw_conn)
+            _IDLE_REGISTRY.clear()
+            conns = getattr(_LOCAL, "conns", None)
+            if conns:
+                to_close.extend(conns.values())
+                conns.clear()
+        else:
+            real_path = os.path.realpath(path)
+            _POOL_GEN_BY_PATH[real_path] = _POOL_GEN_BY_PATH.get(real_path, 0) + 1
+            _INITIALIZED_PATHS.discard(real_path)
+            for _, thread_conns, raw_conn in _IDLE_REGISTRY.pop(real_path, []):
+                if thread_conns.get(real_path) is raw_conn:
+                    thread_conns.pop(real_path, None)
+                to_close.append(raw_conn)
+            conns = getattr(_LOCAL, "conns", None)
+            if conns:
+                cached = conns.pop(real_path, None)
+                if cached is not None:
+                    to_close.append(cached)
+
+    seen = set()
+    for raw_conn in to_close:
+        cid = id(raw_conn)
+        if cid in seen:
+            continue
+        seen.add(cid)
+        try:
+            raw_conn.close()
+        except Exception:
+            pass
+
+
+atexit.register(close_thread_connections)
+
+
 def get_connection(db_path=None):
-    """Retourne une connexion SQLite configurée avec accès par nom de colonne et mode WAL concurrent."""
+    """Retourne une connexion SQLite configurée (accès par nom de colonne, mode WAL, pool par thread)."""
     target_path = db_path or get_current_db_path()
+    real_path = os.path.realpath(target_path)
+    poolable = not _is_windows_temp_path(real_path)
+
+    with _INIT_LOCK:
+        is_initialized = real_path in _INITIALIZED_PATHS
+        gen = _current_pool_gen(real_path)
+        cached = None
+        if is_initialized:
+            conns = getattr(_LOCAL, "conns", None)
+            if conns:
+                cached = conns.pop(real_path, None)
+                if cached is not None:
+                    entries = _IDLE_REGISTRY.get(real_path)
+                    if entries:
+                        _IDLE_REGISTRY[real_path] = [
+                            item for item in entries if item[2] is not cached
+                        ]
+                        if not _IDLE_REGISTRY[real_path]:
+                            _IDLE_REGISTRY.pop(real_path, None)
+
+    if cached is not None:
+        return _PooledConnection(cached, real_path, gen, poolable=poolable)
+
+    if is_initialized:
+        conn = sqlite3.connect(target_path, timeout=30.0, check_same_thread=False)
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("PRAGMA busy_timeout = 30000")
+        conn.row_factory = sqlite3.Row
+        return _PooledConnection(conn, real_path, gen, poolable=poolable)
+
     parent_dir = os.path.dirname(target_path)
     if parent_dir:
         _secure_mkdir(parent_dir, 0o700)
-    conn = sqlite3.connect(target_path, timeout=30.0)
+    conn = sqlite3.connect(target_path, timeout=30.0, check_same_thread=False)
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA busy_timeout = 30000")
     conn.row_factory = sqlite3.Row
     _secure_db_files(target_path)
-    return conn
+    with _INIT_LOCK:
+        _INITIALIZED_PATHS.add(real_path)
+        gen = _current_pool_gen(real_path)
+    return _PooledConnection(conn, real_path, gen, poolable=poolable)
 
 
 def init_db(db_path=None):
     """Initialise le schéma de la base et applique les migrations si nécessaire."""
     target_path = db_path or get_current_db_path()
+    close_thread_connections(target_path)
     parent_dir = os.path.dirname(target_path)
     if parent_dir:
         _secure_mkdir(parent_dir, 0o700)
@@ -182,7 +385,11 @@ def init_db(db_path=None):
         cursor.execute("ALTER TABLE folders ADD COLUMN parent_id INTEGER DEFAULT NULL")
 
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_folders_parent_id ON folders(parent_id)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_folders_salon_id ON folders(salon_id)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_folders_weekly ON folders(auto_reset_weekly)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_tasks_folder_id ON tasks(folder_id)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_tasks_completed_id ON tasks(completed, id DESC)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_salons_uid ON salons(uid)")
 
     cursor.execute("PRAGMA table_info(tasks)")
     task_cols = [r[1] for r in cursor.fetchall()]

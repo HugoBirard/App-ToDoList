@@ -8,12 +8,18 @@ import logging
 import os
 import socket
 import subprocess
+import threading
 import time
 
 logger = logging.getLogger("todolist.config")
 
 _LAN_IPS_CACHE = {"ips": None, "ts": 0.0}
 _LAN_IPS_TTL = 30.0
+_DB_PATH_CACHE_LOCK = threading.Lock()
+_CACHED_DB_PATH = None
+_CACHED_CFG_MTIME = None
+_CACHED_CFG_FILE = None
+_CACHED_DB_PATH_VALID = False
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BACKEND_DIR = os.path.join(BASE_DIR, "backend")
@@ -61,11 +67,17 @@ def _secure_chmod(path, mode=0o600):
 
 def save_local_config(cfg):
     """Sauvegarde le fichier de configuration de l'application sur la machine."""
+    global _CACHED_DB_PATH, _CACHED_CFG_MTIME, _CACHED_CFG_FILE, _CACHED_DB_PATH_VALID
     try:
         _secure_mkdir(APP_CONFIG_DIR, 0o700)
         with open(LOCAL_CONFIG_FILE, "w", encoding="utf-8") as f:
             json.dump(cfg, f, indent=2, ensure_ascii=False)
         _secure_chmod(LOCAL_CONFIG_FILE, 0o600)
+        with _DB_PATH_CACHE_LOCK:
+            _CACHED_DB_PATH = None
+            _CACHED_CFG_MTIME = None
+            _CACHED_CFG_FILE = None
+            _CACHED_DB_PATH_VALID = False
         return True
     except Exception:
         logger.warning("Erreur lors de la sauvegarde du fichier de config locale", exc_info=True)
@@ -73,13 +85,31 @@ def save_local_config(cfg):
 
 
 def get_current_db_path():
-    """Retourne le chemin de base actif (personnalisé si configuré, sinon défaut)."""
+    """Retourne le chemin de base actif (personnalisé si configuré, sinon défaut), avec cache invalidé par mtime."""
+    global _CACHED_DB_PATH, _CACHED_CFG_MTIME, _CACHED_CFG_FILE, _CACHED_DB_PATH_VALID
+    cfg_file = LOCAL_CONFIG_FILE
+    try:
+        current_mtime = os.stat(cfg_file).st_mtime_ns
+    except OSError:
+        current_mtime = None
+
+    with _DB_PATH_CACHE_LOCK:
+        if _CACHED_DB_PATH_VALID and _CACHED_CFG_FILE == cfg_file and _CACHED_CFG_MTIME == current_mtime:
+            return _CACHED_DB_PATH
+
     cfg = load_local_config()
     custom = cfg.get("custom_db_path")
     if custom and isinstance(custom, str) and custom.strip():
-        expanded = os.path.abspath(os.path.expanduser(custom.strip()))
-        return expanded
-    return DEFAULT_DB_PATH
+        resolved = os.path.abspath(os.path.expanduser(custom.strip()))
+    else:
+        resolved = DEFAULT_DB_PATH
+
+    with _DB_PATH_CACHE_LOCK:
+        _CACHED_DB_PATH = resolved
+        _CACHED_CFG_MTIME = current_mtime
+        _CACHED_CFG_FILE = cfg_file
+        _CACHED_DB_PATH_VALID = True
+    return resolved
 
 
 # DB_PATH par défaut (peut être surchargé ou résolu dynamiquement via get_current_db_path())

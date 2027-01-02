@@ -11,6 +11,7 @@ import sqlite3
 import subprocess
 import sys
 from .config import BASE_DIR, DEFAULT_DB_PATH, _secure_chmod
+from .database import close_thread_connections
 
 logger = logging.getLogger("todolist.updater")
 
@@ -149,6 +150,7 @@ def apply_update(db_path=None):
     backup_file = None
     if os.path.exists(active_db):
         try:
+            close_thread_connections(active_db)
             conn = None
             try:
                 conn = sqlite3.connect(active_db, timeout=5.0)
@@ -161,6 +163,7 @@ def apply_update(db_path=None):
                         conn.close()
                     except Exception:
                         pass
+            close_thread_connections(active_db)
             backup_file = f"{active_db}.pre-update.bak"
             shutil.copy2(active_db, backup_file)
             _secure_chmod(backup_file, 0o600)
@@ -233,6 +236,7 @@ def apply_update(db_path=None):
                 backend_changed = True
 
         # Appliquer les migrations de schéma de la nouvelle version sur la base active
+        close_thread_connections(active_db)
         try:
             subprocess.run(
                 [

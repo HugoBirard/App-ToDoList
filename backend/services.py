@@ -12,7 +12,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from .config import DATA_DIR, DEFAULT_DATA_DIR, DEFAULT_DB_PATH, DEFAULT_PRO_BG, get_current_db_path, load_local_config, save_local_config
-from .database import get_connection, init_db
+from .database import get_connection, init_db, close_thread_connections
 from .discord import notify_task_created, notify_task_status_changed, notify_task_deleted, notify_folder_created
 
 logger = logging.getLogger("todolist.services")
@@ -140,13 +140,34 @@ def _safe_int(val, default=0, min_val=None, max_val=None):
 class TodoService:
     _presence_lock = threading.Lock()
     _version_lock = threading.Lock()
+    _updates_cache_lock = threading.Lock()
     _shared_presence = {}          # (db_path, salon_id) -> {client_id: {"last_seen": ts, "name": str}}
     _shared_versions = {}          # (db_path, salon_id) -> int
     _shared_timestamps = {}        # (db_path, salon_id) -> ts
     _shared_global_version = {}    # db_path -> int
+    _updates_cache = {}            # real_db_path -> (signature, result_dict)
 
     def __init__(self, db_path=None):
         self.db_path = db_path
+
+    @staticmethod
+    def _mask_settings(raw_settings):
+        """Masque les clés sensibles et exclut les clés internes."""
+        safe_settings = {}
+        for k, v in raw_settings.items():
+            if k in INTERNAL_SETTINGS_KEYS:
+                continue
+            if k in SENSITIVE_SETTINGS_KEYS and v:
+                safe_settings[k] = "••••" + str(v)[-4:] if len(str(v)) > 4 else "••••"
+            else:
+                safe_settings[k] = v
+        safe_settings["discord_webhook_configured"] = bool(raw_settings.get("discord_webhook_url"))
+        return safe_settings
+
+    def _invalidate_updates_cache(self, path=None):
+        target = os.path.realpath(path or self.get_active_db_path())
+        with self._updates_cache_lock:
+            self._updates_cache.pop(target, None)
 
     @property
     def _global_version(self):
@@ -370,15 +391,7 @@ class TodoService:
         conn.close()
 
         # Masquer les données sensibles (ex: webhook Discord) et exclure les clés internes
-        safe_settings = {}
-        for k, v in raw_settings.items():
-            if k in INTERNAL_SETTINGS_KEYS:
-                continue
-            if k in SENSITIVE_SETTINGS_KEYS and v:
-                safe_settings[k] = "••••" + str(v)[-4:] if len(str(v)) > 4 else "••••"
-            else:
-                safe_settings[k] = v
-        safe_settings["discord_webhook_configured"] = bool(raw_settings.get("discord_webhook_url"))
+        safe_settings = self._mask_settings(raw_settings)
 
         return {"salons": salons, "folders": folders, "tasks": tasks, "settings": safe_settings}
 
@@ -1066,10 +1079,14 @@ class TodoService:
 
     def delete_folder(self, folder_id):
         """Supprime un dossier, tous ses sous-dossiers récursivement et toutes leurs tâches."""
-        salon_id = self._get_salon_id_for_folder(folder_id)
         conn = self._conn()
+        salon_id = None
         try:
             cursor = conn.cursor()
+            cursor.execute("SELECT salon_id FROM folders WHERE id = ?", (folder_id,))
+            f_row = cursor.fetchone()
+            if f_row:
+                salon_id = f_row["salon_id"]
             descendants = self._get_descendant_ids(cursor, folder_id)
             all_ids = list(descendants | {folder_id})
             placeholders = ",".join("?" for _ in all_ids)
@@ -1085,10 +1102,14 @@ class TodoService:
 
     def reset_folder_tasks(self, folder_id):
         """Réinitialise immédiatement les tâches d'un dossier (non faites, 0%)."""
-        salon_id = self._get_salon_id_for_folder(folder_id)
         conn = self._conn()
+        salon_id = None
         try:
             cursor = conn.cursor()
+            cursor.execute("SELECT salon_id FROM folders WHERE id = ?", (folder_id,))
+            f_row = cursor.fetchone()
+            if f_row:
+                salon_id = f_row["salon_id"]
             cursor.execute("""
                 UPDATE tasks 
                 SET completed = 0, progress = 0, completed_at = NULL 
@@ -1111,191 +1132,213 @@ class TodoService:
 
     def create_task(self, data):
         conn = self._conn()
-        cursor = conn.cursor()
-        title = str(data.get("title") or "").strip()[:500]
-        folder_id = data.get("folder_id")
+        try:
+            cursor = conn.cursor()
+            title = str(data.get("title") or "").strip()[:500]
+            folder_id = data.get("folder_id")
 
-        # Validation sécurisée de folder_id : si le dossier n'existe pas, on sélectionne le premier dossier valide
-        if folder_id is not None:
-            cursor.execute("SELECT id FROM folders WHERE id = ?", (folder_id,))
-            if not cursor.fetchone():
-                cursor.execute("SELECT id FROM folders ORDER BY id ASC LIMIT 1")
+            # Validation sécurisée de folder_id : si le dossier n'existe pas, on sélectionne le premier dossier valide
+            folder_name = "Général"
+            salon_id = None
+            if folder_id is not None:
+                cursor.execute("SELECT id, name, salon_id FROM folders WHERE id = ?", (folder_id,))
+                f_row = cursor.fetchone()
+                if f_row:
+                    folder_name = f_row["name"]
+                    salon_id = f_row["salon_id"]
+                else:
+                    cursor.execute("SELECT id, name, salon_id FROM folders ORDER BY id ASC LIMIT 1")
+                    first_f = cursor.fetchone()
+                    if first_f:
+                        folder_id = first_f["id"]
+                        folder_name = first_f["name"]
+                        salon_id = first_f["salon_id"]
+                    else:
+                        folder_id = None
+            else:
+                cursor.execute("SELECT id, name, salon_id FROM folders ORDER BY id ASC LIMIT 1")
                 first_f = cursor.fetchone()
-                folder_id = first_f["id"] if first_f else None
-        else:
-            cursor.execute("SELECT id FROM folders ORDER BY id ASC LIMIT 1")
-            first_f = cursor.fetchone()
-            folder_id = first_f["id"] if first_f else None
-        priority = _safe_priority(data.get("priority", "normal"))
-        due_date = data.get("due_date", None)
-        if due_date:
-            due_date = str(due_date)[:30]
-        has_progress = 1 if data.get("has_progress") else 0
-        progress = _safe_int(data.get("progress", 0), default=0, min_val=0, max_val=100)
+                if first_f:
+                    folder_id = first_f["id"]
+                    folder_name = first_f["name"]
+                    salon_id = first_f["salon_id"]
+                else:
+                    folder_id = None
 
-        # Règle des 100%
-        completed = 1 if (has_progress and progress >= 100) else (1 if data.get("completed") else 0)
+            priority = _safe_priority(data.get("priority", "normal"))
+            due_date = data.get("due_date", None)
+            if due_date:
+                due_date = str(due_date)[:30]
+            has_progress = 1 if data.get("has_progress") else 0
+            progress = _safe_int(data.get("progress", 0), default=0, min_val=0, max_val=100)
 
-        cursor.execute(
-            """INSERT INTO tasks (folder_id, title, completed, has_progress, progress, priority, due_date) 
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (folder_id, title, completed, has_progress, progress, priority, due_date)
-        )
-        new_id = cursor.lastrowid
-        self._bump_revision(cursor)
-        conn.commit()
-        cursor.execute("SELECT * FROM tasks WHERE id = ?", (new_id,))
-        created = dict(cursor.fetchone())
-        
-        folder_name = "Général"
-        if folder_id:
-            cursor.execute("SELECT name FROM folders WHERE id = ?", (folder_id,))
-            f_row = cursor.fetchone()
-            if f_row:
-                folder_name = f_row["name"]
-        conn.close()
-        salon_id = self._get_salon_id_for_folder(folder_id)
+            # Règle des 100%
+            completed = 1 if (has_progress and progress >= 100) else (1 if data.get("completed") else 0)
+
+            cursor.execute(
+                """INSERT INTO tasks (folder_id, title, completed, has_progress, progress, priority, due_date) 
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (folder_id, title, completed, has_progress, progress, priority, due_date)
+            )
+            new_id = cursor.lastrowid
+            self._bump_revision(cursor)
+            conn.commit()
+            cursor.execute("SELECT * FROM tasks WHERE id = ?", (new_id,))
+            created = dict(cursor.fetchone())
+        finally:
+            conn.close()
+
         if salon_id:
             self.bump_salon_version(salon_id)
-        self._trigger_discord("task_created", task=created, folder_name=folder_name, author=data.get("author"))
+        self._trigger_discord("task_created", task=created, folder_name=folder_name, author=data.get("author"), salon_id=salon_id)
         return created
 
     def update_task(self, task_id, data):
         conn = self._conn()
-        cursor = conn.cursor()
-        cursor.execute("SELECT * FROM tasks WHERE id = ?", (task_id,))
-        existing = cursor.fetchone()
-        if not existing:
+        try:
+            cursor = conn.cursor()
+            cursor.execute("SELECT * FROM tasks WHERE id = ?", (task_id,))
+            existing = cursor.fetchone()
+            if not existing:
+                return None
+
+            fields = []
+            values = []
+
+            if "title" in data:
+                fields.append("title = ?")
+                values.append(str(data["title"]).strip()[:500])
+
+            has_progress = data.get("has_progress", existing["has_progress"])
+            if "has_progress" in data:
+                fields.append("has_progress = ?")
+                values.append(1 if has_progress else 0)
+
+            # Règle de cohérence progression <-> complétion
+            if "progress" in data:
+                prog = _safe_int(data["progress"], default=0, min_val=0, max_val=100)
+                fields.append("progress = ?")
+                values.append(prog)
+                if prog >= 100:
+                    fields.append("completed = 1")
+                    fields.append("completed_at = CURRENT_TIMESTAMP")
+                else:
+                    fields.append("completed = 0")
+                    fields.append("completed_at = NULL")
+
+            elif "completed" in data:
+                completed_val = 1 if data["completed"] else 0
+                fields.append("completed = ?")
+                values.append(completed_val)
+                if completed_val == 1:
+                    fields.append("completed_at = CURRENT_TIMESTAMP")
+                    if has_progress:
+                        fields.append("progress = 100")
+                else:
+                    fields.append("completed_at = NULL")
+                    if has_progress:
+                        fields.append("progress = 0")
+
+            if "folder_id" in data:
+                fid = data["folder_id"]
+                if fid is not None:
+                    cursor.execute("SELECT id FROM folders WHERE id = ?", (fid,))
+                    if not cursor.fetchone():
+                        cursor.execute("SELECT id FROM folders ORDER BY id ASC LIMIT 1")
+                        first_f = cursor.fetchone()
+                        fid = first_f["id"] if first_f else None
+                fields.append("folder_id = ?")
+                values.append(fid)
+            if "priority" in data:
+                fields.append("priority = ?")
+                values.append(_safe_priority(data["priority"]))
+            if "due_date" in data:
+                fields.append("due_date = ?")
+                values.append(str(data["due_date"])[:30] if data["due_date"] else None)
+
+            if fields:
+                values.append(task_id)
+                cursor.execute(f"UPDATE tasks SET {', '.join(fields)} WHERE id = ?", values)
+                self._bump_revision(cursor)
+                conn.commit()
+
+            cursor.execute("SELECT * FROM tasks WHERE id = ?", (task_id,))
+            row = cursor.fetchone()
+
+            status_changed = False
+            if row and existing and ("completed" in data or "progress" in data):
+                if existing["completed"] != row["completed"]:
+                    status_changed = True
+
+            folder_name = "Général"
+            salon_id = None
+            if row and row["folder_id"]:
+                cursor.execute("SELECT name, salon_id FROM folders WHERE id = ?", (row["folder_id"],))
+                f_row = cursor.fetchone()
+                if f_row:
+                    folder_name = f_row["name"]
+                    salon_id = f_row["salon_id"]
+
+            result = dict(row) if row else None
+        finally:
             conn.close()
-            return None
 
-        fields = []
-        values = []
+        if salon_id:
+            self.bump_salon_version(salon_id)
 
-        if "title" in data:
-            fields.append("title = ?")
-            values.append(str(data["title"]).strip()[:500])
+        if status_changed and result:
+            self._trigger_discord("task_status", task=result, folder_name=folder_name, author=data.get("author"), salon_id=salon_id)
 
-        has_progress = data.get("has_progress", existing["has_progress"])
-        if "has_progress" in data:
-            fields.append("has_progress = ?")
-            values.append(1 if has_progress else 0)
-
-        # Règle de cohérence progression <-> complétion
-        if "progress" in data:
-            prog = _safe_int(data["progress"], default=0, min_val=0, max_val=100)
-            fields.append("progress = ?")
-            values.append(prog)
-            if prog >= 100:
-                fields.append("completed = 1")
-                fields.append("completed_at = CURRENT_TIMESTAMP")
-            else:
-                fields.append("completed = 0")
-                fields.append("completed_at = NULL")
-
-        elif "completed" in data:
-            completed_val = 1 if data["completed"] else 0
-            fields.append("completed = ?")
-            values.append(completed_val)
-            if completed_val == 1:
-                fields.append("completed_at = CURRENT_TIMESTAMP")
-                if has_progress:
-                    fields.append("progress = 100")
-            else:
-                fields.append("completed_at = NULL")
-                if has_progress:
-                    fields.append("progress = 0")
-
-        if "folder_id" in data:
-            fid = data["folder_id"]
-            if fid is not None:
-                cursor.execute("SELECT id FROM folders WHERE id = ?", (fid,))
-                if not cursor.fetchone():
-                    cursor.execute("SELECT id FROM folders ORDER BY id ASC LIMIT 1")
-                    first_f = cursor.fetchone()
-                    fid = first_f["id"] if first_f else None
-            fields.append("folder_id = ?")
-            values.append(fid)
-        if "priority" in data:
-            fields.append("priority = ?")
-            values.append(_safe_priority(data["priority"]))
-        if "due_date" in data:
-            fields.append("due_date = ?")
-            values.append(str(data["due_date"])[:30] if data["due_date"] else None)
-
-        if fields:
-            values.append(task_id)
-            cursor.execute(f"UPDATE tasks SET {', '.join(fields)} WHERE id = ?", values)
-            self._bump_revision(cursor)
-            conn.commit()
-
-        cursor.execute("SELECT * FROM tasks WHERE id = ?", (task_id,))
-        row = cursor.fetchone()
-        
-        status_changed = False
-        if row and existing and ("completed" in data or "progress" in data):
-            if existing["completed"] != row["completed"]:
-                status_changed = True
-
-        folder_name = "Général"
-        if row and row["folder_id"]:
-            cursor.execute("SELECT name FROM folders WHERE id = ?", (row["folder_id"],))
-            f_row = cursor.fetchone()
-            if f_row:
-                folder_name = f_row["name"]
-
-        conn.close()
-
-        if row and row["folder_id"]:
-            salon_id = self._get_salon_id_for_folder(row["folder_id"])
-            if salon_id:
-                self.bump_salon_version(salon_id)
-
-        if status_changed and row:
-            self._trigger_discord("task_status", task=dict(row), folder_name=folder_name, author=data.get("author"))
-
-        return dict(row) if row else None
+        return result
 
     def delete_task(self, task_id, author=None):
         conn = self._conn()
-        cursor = conn.cursor()
-        cursor.execute("SELECT title, folder_id FROM tasks WHERE id = ?", (task_id,))
-        existing = cursor.fetchone()
-        task_title = existing["title"] if existing else "Tâche"
-        folder_name = "Général"
-        folder_id = existing["folder_id"] if existing else None
-        if existing and existing["folder_id"]:
-            cursor.execute("SELECT name FROM folders WHERE id = ?", (existing["folder_id"],))
-            f_row = cursor.fetchone()
-            if f_row:
-                folder_name = f_row["name"]
+        try:
+            cursor = conn.cursor()
+            cursor.execute("SELECT title, folder_id FROM tasks WHERE id = ?", (task_id,))
+            existing = cursor.fetchone()
+            task_title = existing["title"] if existing else "Tâche"
+            folder_name = "Général"
+            folder_id = existing["folder_id"] if existing else None
+            salon_id = None
+            if folder_id:
+                cursor.execute("SELECT name, salon_id FROM folders WHERE id = ?", (folder_id,))
+                f_row = cursor.fetchone()
+                if f_row:
+                    folder_name = f_row["name"]
+                    salon_id = f_row["salon_id"]
 
-        cursor.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
-        self._bump_revision(cursor)
-        conn.commit()
-        conn.close()
+            cursor.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+            self._bump_revision(cursor)
+            conn.commit()
+        finally:
+            conn.close()
 
-        if folder_id:
-            salon_id = self._get_salon_id_for_folder(folder_id)
-            if salon_id:
-                self.bump_salon_version(salon_id)
+        if salon_id:
+            self.bump_salon_version(salon_id)
 
         if existing:
-            self._trigger_discord("task_deleted", task_title=task_title, folder_name=folder_name, author=author)
+            self._trigger_discord("task_deleted", task_title=task_title, folder_name=folder_name, author=author, salon_id=salon_id)
 
         return True
 
     def clear_completed(self, folder_id=None):
         conn = self._conn()
-        cursor = conn.cursor()
-        if folder_id is not None:
-            cursor.execute("DELETE FROM tasks WHERE completed = 1 AND folder_id = ?", (folder_id,))
-        else:
-            cursor.execute("DELETE FROM tasks WHERE completed = 1")
-        self._bump_revision(cursor)
-        conn.commit()
-        conn.close()
-        salon_id = self._get_salon_id_for_folder(folder_id) if folder_id else None
+        salon_id = None
+        try:
+            cursor = conn.cursor()
+            if folder_id is not None:
+                cursor.execute("SELECT salon_id FROM folders WHERE id = ?", (folder_id,))
+                f_row = cursor.fetchone()
+                if f_row:
+                    salon_id = f_row["salon_id"]
+                cursor.execute("DELETE FROM tasks WHERE completed = 1 AND folder_id = ?", (folder_id,))
+            else:
+                cursor.execute("DELETE FROM tasks WHERE completed = 1")
+            self._bump_revision(cursor)
+            conn.commit()
+        finally:
+            conn.close()
         self.bump_salon_version(salon_id)
         return True
 
@@ -1303,20 +1346,25 @@ class TodoService:
 
     def update_settings(self, payload):
         conn = self._conn()
-        cursor = conn.cursor()
-        for k, v in payload.items():
-            key = str(k)
-            if key in INTERNAL_SETTINGS_KEYS:
-                continue
-            # Ne pas écraser une valeur sensible existante avec une valeur masquée
-            if key in SENSITIVE_SETTINGS_KEYS and str(v).startswith("••••"):
-                continue
-            val = _safe_main_background(v) if key == "main_background" else str(v)
-            cursor.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, val))
-        self._bump_revision(cursor)
-        conn.commit()
-        conn.close()
-        return self.get_all_data()["settings"]
+        try:
+            cursor = conn.cursor()
+            for k, v in payload.items():
+                key = str(k)
+                if key in INTERNAL_SETTINGS_KEYS:
+                    continue
+                # Ne pas écraser une valeur sensible existante avec une valeur masquée
+                if key in SENSITIVE_SETTINGS_KEYS and str(v).startswith("••••"):
+                    continue
+                val = _safe_main_background(v) if key == "main_background" else str(v)
+                cursor.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, val))
+            self._bump_revision(cursor)
+            conn.commit()
+            cursor.execute("SELECT key, value FROM settings")
+            raw_settings = {row["key"]: row["value"] for row in cursor.fetchall()}
+        finally:
+            conn.close()
+        self._invalidate_updates_cache()
+        return self._mask_settings(raw_settings)
 
     def get_raw_setting(self, key):
         """Récupère la valeur brute non masquée d'un paramètre sensible en base."""
@@ -1367,11 +1415,15 @@ class TodoService:
     def change_storage_path(self, target_path, action="connect"):
         """Change l'emplacement de stockage de la base SQLite pour synchronisation multi-PC."""
         if action == "reset":
+            old_path = self.get_active_db_path()
+            close_thread_connections(old_path)
+            self._invalidate_updates_cache(old_path)
             cfg = load_local_config()
             cfg.pop("custom_db_path", None)
             save_local_config(cfg)
             self.db_path = None
             init_db(DEFAULT_DB_PATH)
+            self._invalidate_updates_cache(DEFAULT_DB_PATH)
             return {"success": True, "info": self.get_storage_info()}
 
         if not target_path or not isinstance(target_path, str) or not target_path.strip():
@@ -1408,10 +1460,16 @@ class TodoService:
                     conn.close()
                 except Exception:
                     logger.warning("Erreur lors du checkpoint WAL", exc_info=True)
+                close_thread_connections(current_path)
+                close_thread_connections(target_path)
                 shutil.copy2(current_path, target_path)
+        else:
+            close_thread_connections(current_path)
 
         # Initialiser ou valider le schéma sur le nouvel emplacement
         init_db(target_path)
+        self._invalidate_updates_cache(current_path)
+        self._invalidate_updates_cache(target_path)
 
         # Sauvegarder la nouvelle configuration sur cette machine
         cfg = load_local_config()
@@ -1421,13 +1479,44 @@ class TodoService:
 
         return {"success": True, "info": self.get_storage_info()}
 
+    @staticmethod
+    def _db_stat_signature(active_path):
+        """Retourne ((db_stat, wal_stat), effective_mtime) via deux appels os.stat."""
+        db_sig = None
+        wal_sig = None
+        mtimes = []
+        try:
+            st = os.stat(active_path)
+            db_sig = (st.st_mtime_ns, st.st_size)
+            mtimes.append(st.st_mtime)
+        except OSError:
+            pass
+        try:
+            st_wal = os.stat(f"{active_path}-wal")
+            wal_sig = (st_wal.st_mtime_ns, st_wal.st_size)
+            mtimes.append(st_wal.st_mtime)
+        except OSError:
+            pass
+        return (db_sig, wal_sig), (max(mtimes) if mtimes else 0)
+
     def check_updates(self):
-        """Vérifie rapidement si la base de données a été modifiée (révision interne + WAL mtime + compteurs)."""
+        """Vérifie rapidement si la base de données a été modifiée (cache stat .db/-wal -> 0 requête SQL si inchangé)."""
         active_path = self.get_active_db_path()
-        last_modified = self._effective_mtime(active_path)
+        real_path = os.path.realpath(active_path)
+
+        (db_sig, wal_sig), last_modified = self._db_stat_signature(active_path)
+        signature = (db_sig, wal_sig, self._global_version)
+
+        if db_sig is not None:
+            with self._updates_cache_lock:
+                cached = self._updates_cache.get(real_path)
+                if cached is not None and cached[0] == signature:
+                    return dict(cached[1])
+
         task_count = 0
         folder_count = 0
         revision = 0
+        query_ok = False
         try:
             conn = self._conn()
             try:
@@ -1440,17 +1529,29 @@ class TodoService:
                 rev_row = cursor.fetchone()
                 if rev_row and rev_row["value"]:
                     revision = _safe_int(rev_row["value"], default=0)
+                query_ok = True
             finally:
                 conn.close()
         except Exception:
             logger.debug("Erreur lors de check_updates", exc_info=True)
 
-        return {
+        (post_db_sig, post_wal_sig), post_mtime = self._db_stat_signature(active_path)
+        if post_mtime:
+            last_modified = post_mtime
+
+        result = {
             "last_modified": last_modified,
             "task_count": task_count,
             "folder_count": folder_count,
             "revision": revision
         }
+
+        if query_ok and post_db_sig is not None:
+            post_signature = (post_db_sig, post_wal_sig, self._global_version)
+            with self._updates_cache_lock:
+                self._updates_cache[real_path] = (post_signature, result)
+
+        return dict(result)
 
     def export_backup(self):
         """Exporte l'intégralité des données en dictionnaire JSON structuré."""
@@ -1598,4 +1699,7 @@ class TodoService:
             conn.commit()
         finally:
             conn.close()
+        close_thread_connections(self.get_active_db_path())
+        self._invalidate_updates_cache()
+        self.bump_salon_version()
         return self.get_all_data()

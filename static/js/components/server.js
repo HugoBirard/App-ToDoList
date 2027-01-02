@@ -29,8 +29,20 @@ import { showNotificationDialog } from './modals.js';
 
 let hostIsSharing = false;
 let lastKnownDevices = [];
+let lastSavedLinksSignature = null;
+let lastDevicesSignature = null;
 let heartbeatTimer = null;
 let activeLoadDataCallback = null;
+
+export function isHostSharing() {
+  return hostIsSharing;
+}
+
+function isServerTabVisible() {
+  const modal = document.getElementById('theme-modal');
+  const pane = document.getElementById('tab-pane-server');
+  return Boolean(modal && !modal.classList.contains('hidden') && pane && !pane.classList.contains('hidden'));
+}
 
 function isLocalBrowserHost() {
   const h = window.location.hostname;
@@ -64,7 +76,7 @@ async function copyText(text, btn) {
   }
 }
 
-export function updateServerStatusUI() {
+export function updateServerStatusUI(forceLists = false) {
   const currentBase = getApiBase();
   const currentToken = getApiToken();
   const badge = document.getElementById('server-connection-badge');
@@ -117,15 +129,20 @@ export function updateServerStatusUI() {
     }
   }
 
-  renderSavedLinksList();
+  renderSavedLinksList(forceLists);
 }
 
-function renderSavedLinksList() {
+function renderSavedLinksList(force = false) {
+  if (!force && !isServerTabVisible()) return;
   const container = document.getElementById('link-saved-profiles-list');
   if (!container) return;
 
   const currentBase = getApiBase();
   const saved = getSavedLinks();
+  const signature = JSON.stringify({ currentBase, saved });
+  if (!force && signature === lastSavedLinksSignature) return;
+  lastSavedLinksSignature = signature;
+
   container.innerHTML = '';
 
   // Toujours afficher "Ma ToDoList locale" en premier
@@ -188,10 +205,15 @@ function renderSavedLinksList() {
   });
 }
 
-function renderDevicesList(devices) {
+function renderDevicesList(devices, force = false) {
   lastKnownDevices = Array.isArray(devices) ? devices : [];
+  if (!force && !isServerTabVisible()) return;
   const container = document.getElementById('link-devices-list');
   if (!container) return;
+
+  const signature = JSON.stringify(lastKnownDevices);
+  if (!force && signature === lastDevicesSignature) return;
+  lastDevicesSignature = signature;
 
   if (lastKnownDevices.length === 0) {
     container.innerHTML = '<div class="link-device-empty">En attente de connexion d\'autres appareils...</div>';
@@ -215,7 +237,7 @@ function renderDevicesList(devices) {
   }).join('');
 }
 
-function renderHostStatus(status) {
+function renderHostStatus(status, forceLists = false) {
   if (!status) return;
   hostIsSharing = Boolean(status.sharing);
 
@@ -273,21 +295,24 @@ function renderHostStatus(status) {
       });
       badgesContainer.innerHTML = pills.join('');
     }
-    renderDevicesList(status.devices || []);
+    renderDevicesList(status.devices || [], forceLists);
   }
 
-  updateServerStatusUI();
+  updateServerStatusUI(forceLists);
 }
 
 export async function refreshHostLinkStatus() {
   if (!isLocalBrowserHost()) {
     const hostCard = document.getElementById('link-host-card');
     if (hostCard) hostCard.classList.add('hidden');
+    updateServerStatusUI(true);
     return null;
   }
   const status = await localApi('/api/link/host/status');
   if (status && typeof status.sharing === 'boolean') {
-    renderHostStatus(status);
+    renderHostStatus(status, true);
+  } else {
+    updateServerStatusUI(true);
   }
   return status;
 }
