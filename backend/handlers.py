@@ -298,10 +298,25 @@ class TodoRequestHandler(SimpleHTTPRequestHandler):
             return None
         return super().send_head()
 
+    def send_response(self, code, message=None):
+        self._last_status_code = code
+        super().send_response(code, message)
+
+    def _is_cacheable_static_path(self):
+        raw_path = (getattr(self, "path", "") or "").split("?", 1)[0].split("#", 1)[0]
+        return raw_path.startswith(("/assets/", "/css/", "/js/"))
+
     def end_headers(self):
-        self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
-        self.send_header("Pragma", "no-cache")
-        self.send_header("Expires", "0")
+        if (
+            self._is_cacheable_static_path()
+            and getattr(self, "_last_status_code", 200) in (200, 304)
+            and getattr(self, "command", "") in ("GET", "HEAD")
+        ):
+            self.send_header("Cache-Control", "public, max-age=300")
+        else:
+            self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+            self.send_header("Pragma", "no-cache")
+            self.send_header("Expires", "0")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")

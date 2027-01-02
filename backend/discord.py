@@ -17,6 +17,24 @@ from datetime import datetime, timezone
 logger = logging.getLogger("todolist.discord")
 
 _DISCORD_WEBHOOK_PATH_RE = re.compile(r"^/api/webhooks/\d{17,20}/[A-Za-z0-9_-]{30,128}$")
+_SSL_CTX = None
+_SSL_CTX_LOCK = threading.Lock()
+
+
+def _get_ssl_context():
+    """Retourne un contexte SSL standard sécurisé mis en cache au niveau du module."""
+    global _SSL_CTX
+    if _SSL_CTX is None:
+        with _SSL_CTX_LOCK:
+            if _SSL_CTX is None:
+                ctx = ssl.create_default_context()
+                try:
+                    import certifi
+                    ctx.load_verify_locations(cafile=certifi.where())
+                except Exception:
+                    pass
+                _SSL_CTX = ctx
+    return _SSL_CTX
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -91,13 +109,8 @@ def send_discord_payload(webhook_url: str, payload: dict, async_mode: bool = Tru
                 },
                 method="POST"
             )
-            # Contexte SSL standard sécurisé + désactivation stricte des redirections HTTP
-            ssl_ctx = ssl.create_default_context()
-            try:
-                import certifi
-                ssl_ctx.load_verify_locations(cafile=certifi.where())
-            except Exception:
-                pass
+            # Contexte SSL standard sécurisé mis en cache + désactivation stricte des redirections HTTP
+            ssl_ctx = _get_ssl_context()
             opener = urllib.request.build_opener(
                 _NoRedirectHandler(),
                 urllib.request.HTTPSHandler(context=ssl_ctx),

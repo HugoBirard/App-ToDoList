@@ -59,11 +59,99 @@ export function renderFolderSelect() {
   updateFolderDropdown();
 }
 
-function renderFolderNodeInSidebar(folder, depth, listEl) {
-  const children = getChildFolders(folder.id);
+function buildFolderTreeContext() {
+  const folderIds = new Set();
+  const childrenByParent = new Map();
+  for (const f of state.folders) {
+    const fid = Number(f.id);
+    folderIds.add(fid);
+    const pid = (f.parent_id === null || f.parent_id === undefined) ? null : Number(f.parent_id);
+    let list = childrenByParent.get(pid);
+    if (!list) {
+      list = [];
+      childrenByParent.set(pid, list);
+    }
+    list.push(f);
+  }
+
+  // O(T) comptage direct des tâches par dossier
+  const directTotalByFolder = new Map();
+  const directPendingByFolder = new Map();
+  for (const t of state.tasks) {
+    const fid = Number(t.folder_id);
+    directTotalByFolder.set(fid, (directTotalByFolder.get(fid) || 0) + 1);
+    if (!t.completed) {
+      directPendingByFolder.set(fid, (directPendingByFolder.get(fid) || 0) + 1);
+    }
+  }
+
+  // O(F) agrégation mémoïsée des statistiques par branche
+  const statsByFolder = new Map();
+  const visiting = new Set();
+  function computeStats(folderId) {
+    const fid = Number(folderId);
+    const cached = statsByFolder.get(fid);
+    if (cached) return cached;
+    if (visiting.has(fid)) {
+      return {
+        directTotal: 0,
+        directPending: 0,
+        directCompleted: 0,
+        branchTotal: 0,
+        branchPending: 0,
+        branchCompleted: 0,
+        branchPercent: 0,
+        subfolderCount: 0
+      };
+    }
+    visiting.add(fid);
+
+    const directTotal = directTotalByFolder.get(fid) || 0;
+    const directPending = directPendingByFolder.get(fid) || 0;
+    const directCompleted = directTotal - directPending;
+
+    let branchTotal = directTotal;
+    let branchPending = directPending;
+    let subfolderCount = 0;
+
+    const children = childrenByParent.get(fid) || [];
+    for (const child of children) {
+      const cStats = computeStats(child.id);
+      branchTotal += cStats.branchTotal;
+      branchPending += cStats.branchPending;
+      subfolderCount += 1 + cStats.subfolderCount;
+    }
+
+    const branchCompleted = branchTotal - branchPending;
+    const branchPercent = branchTotal > 0 ? Math.round((branchCompleted / branchTotal) * 100) : 0;
+    const result = {
+      directTotal,
+      directPending,
+      directCompleted,
+      branchTotal,
+      branchPending,
+      branchCompleted,
+      branchPercent,
+      subfolderCount
+    };
+    statsByFolder.set(fid, result);
+    visiting.delete(fid);
+    return result;
+  }
+
+  for (const f of state.folders) {
+    computeStats(f.id);
+  }
+
+  return { folderIds, childrenByParent, statsByFolder };
+}
+
+function renderFolderNodeInSidebar(folder, depth, targetEl, listEl, treeCtx) {
+  const fid = Number(folder.id);
+  const children = treeCtx.childrenByParent.get(fid) || [];
   const hasChildren = children.length > 0;
   const isCollapsed = state.collapsedFolders.has(folder.id);
-  const stats = getFolderBranchStats(folder.id);
+  const stats = treeCtx.statsByFolder.get(fid) || { directPending: 0, branchPending: 0 };
   const safeColor = safeHexColor(folder.color, '#6366f1');
 
   const item = document.createElement('div');
@@ -255,10 +343,10 @@ function renderFolderNodeInSidebar(folder, depth, listEl) {
     deleteFolder(folder.id);
   };
 
-  listEl.appendChild(item);
+  targetEl.appendChild(item);
 
   if (hasChildren && !isCollapsed) {
-    children.forEach(child => renderFolderNodeInSidebar(child, depth + 1, listEl));
+    children.forEach(child => renderFolderNodeInSidebar(child, depth + 1, targetEl, listEl, treeCtx));
   }
 }
 
@@ -268,23 +356,27 @@ export function renderFolderList() {
 
   list.innerHTML = '';
 
+  const treeCtx = buildFolderTreeContext();
+  const fragment = document.createDocumentFragment();
   const renderedIds = new Set();
-  const rootFolders = getChildFolders(null);
+  const rootFolders = treeCtx.childrenByParent.get(null) || [];
 
   const collectAndRender = (folder, depth) => {
     if (renderedIds.has(folder.id)) return;
     renderedIds.add(folder.id);
-    renderFolderNodeInSidebar(folder, depth, list);
+    renderFolderNodeInSidebar(folder, depth, fragment, list, treeCtx);
   };
 
   rootFolders.forEach(folder => collectAndRender(folder, 0));
 
   state.folders.forEach(folder => {
     const pid = folder.parent_id;
-    if (pid && !state.folders.some(f => f.id === pid) && !renderedIds.has(folder.id)) {
+    if (pid && !treeCtx.folderIds.has(Number(pid)) && !renderedIds.has(folder.id)) {
       collectAndRender(folder, 0);
     }
   });
+
+  list.appendChild(fragment);
 }
 
 export function renderFolderBreadcrumb() {
@@ -391,11 +483,12 @@ export function renderSubfolderStrip() {
   strip.appendChild(headerRow);
 
   if (children.length > 0) {
+    const treeCtx = buildFolderTreeContext();
     const cardsRow = document.createElement('div');
     cardsRow.className = 'subfolder-cards-row';
 
     children.forEach(sub => {
-      const stats = getFolderBranchStats(sub.id);
+      const stats = treeCtx.statsByFolder.get(Number(sub.id)) || getFolderBranchStats(sub.id);
       const safeColor = safeHexColor(sub.color, '#6366f1');
       const card = document.createElement('button');
       card.type = 'button';
@@ -433,8 +526,11 @@ export function renderCounters() {
   const tabCountCompleted = document.getElementById('tab-count-completed');
 
   const total = state.tasks.length;
-  const pending = state.tasks.filter(t => !t.completed).length;
-  const completed = state.tasks.filter(t => t.completed).length;
+  let completed = 0;
+  for (const t of state.tasks) {
+    if (t.completed) completed++;
+  }
+  const pending = total - completed;
 
   if (countAll) countAll.textContent = total;
   if (countPending) countPending.textContent = pending;
@@ -442,9 +538,13 @@ export function renderCounters() {
   if (countOrgchart) countOrgchart.textContent = state.folders.length;
 
   const viewTasks = getCurrentViewTasks();
+  let viewCompleted = 0;
+  for (const t of viewTasks) {
+    if (t.completed) viewCompleted++;
+  }
   if (tabCountAll) tabCountAll.textContent = viewTasks.length;
-  if (tabCountPending) tabCountPending.textContent = viewTasks.filter(t => !t.completed).length;
-  if (tabCountCompleted) tabCountCompleted.textContent = viewTasks.filter(t => t.completed).length;
+  if (tabCountPending) tabCountPending.textContent = viewTasks.length - viewCompleted;
+  if (tabCountCompleted) tabCountCompleted.textContent = viewCompleted;
 }
 
 export function updateProgress() {

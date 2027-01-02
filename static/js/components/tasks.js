@@ -129,8 +129,11 @@ export function renderTasks() {
 
   if (emptyState) emptyState.classList.add('hidden');
 
+  const folderById = new Map(state.folders.map(f => [f.id, f]));
+  const fragment = document.createDocumentFragment();
+
   tasks.forEach(task => {
-    const folder = state.folders.find(f => f.id === task.folder_id);
+    const folder = folderById.get(task.folder_id);
     const item = document.createElement('li');
     const prioClass = !task.completed && (task.priority === 'urgent' || task.priority === 'high')
       ? ` prio-${task.priority}`
@@ -250,8 +253,10 @@ export function renderTasks() {
       item.querySelector('.btn-100').onclick = () => handleTaskProgressChange(task.id, 100);
     }
 
-    list.appendChild(item);
+    fragment.appendChild(item);
   });
+
+  list.appendChild(fragment);
 }
 
 function refreshSidebarAndStats() {

@@ -33,6 +33,11 @@ PAIRING_PREFIX = "TDL1:"
 DEVICE_TTL_SECONDS = 25.0
 MAX_TRACKED_DEVICES = 64
 TUNNEL_URL_RE = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
+_DETECT_CACHE_LOCK = threading.Lock()
+_CLOUDFLARED_BIN_CACHE = {"path": None, "ts": 0.0, "populated": False}
+_CLOUDFLARED_BIN_TTL = 60.0
+_TAILSCALE_IP_CACHE = {"ip": None, "ts": 0.0, "populated": False}
+_TAILSCALE_IP_TTL = 45.0
 
 
 def _default_host_name():
@@ -136,34 +141,58 @@ def decode_pairing_code(code):
     }
 
 
-def find_cloudflared_binary():
-    """Cherche l'exécutable cloudflared dans le PATH ou les emplacements standards."""
-    found = shutil.which("cloudflared")
-    if found:
-        return found
-    candidates = []
-    if platform.system() == "Windows":
-        candidates.extend([
-            r"C:\Program Files (x86)\cloudflared\cloudflared.exe",
-            r"C:\Program Files\cloudflared\cloudflared.exe",
-            os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\WinGet\Links\cloudflared.exe"),
-            os.path.expandvars(r"%USERPROFILE%\scoop\shims\cloudflared.exe"),
-        ])
-    else:
-        candidates.extend([
-            "/usr/local/bin/cloudflared",
-            "/usr/bin/cloudflared",
-            "/opt/homebrew/bin/cloudflared",
-            os.path.expanduser("~/.local/bin/cloudflared"),
-        ])
-    for c in candidates:
-        if c and os.path.isfile(c):
-            return c
-    return None
+def find_cloudflared_binary(force_refresh=False):
+    """Cherche l'exécutable cloudflared dans le PATH ou les emplacements standards (cache TTL 60s)."""
+    now = time.monotonic()
+    with _DETECT_CACHE_LOCK:
+        if (
+            not force_refresh
+            and _CLOUDFLARED_BIN_CACHE["populated"]
+            and (now - _CLOUDFLARED_BIN_CACHE["ts"]) < _CLOUDFLARED_BIN_TTL
+        ):
+            return _CLOUDFLARED_BIN_CACHE["path"]
+
+    result = shutil.which("cloudflared")
+    if not result:
+        candidates = []
+        if platform.system() == "Windows":
+            candidates.extend([
+                r"C:\Program Files (x86)\cloudflared\cloudflared.exe",
+                r"C:\Program Files\cloudflared\cloudflared.exe",
+                os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\WinGet\Links\cloudflared.exe"),
+                os.path.expandvars(r"%USERPROFILE%\scoop\shims\cloudflared.exe"),
+            ])
+        else:
+            candidates.extend([
+                "/usr/local/bin/cloudflared",
+                "/usr/bin/cloudflared",
+                "/opt/homebrew/bin/cloudflared",
+                os.path.expanduser("~/.local/bin/cloudflared"),
+            ])
+        for c in candidates:
+            if c and os.path.isfile(c):
+                result = c
+                break
+
+    with _DETECT_CACHE_LOCK:
+        _CLOUDFLARED_BIN_CACHE["path"] = result
+        _CLOUDFLARED_BIN_CACHE["ts"] = now
+        _CLOUDFLARED_BIN_CACHE["populated"] = True
+    return result
 
 
-def detect_tailscale_ip():
-    """Détecte l'IP Tailscale (100.x.y.z) si Tailscale est actif sur la machine."""
+def detect_tailscale_ip(force_refresh=False):
+    """Détecte l'IP Tailscale (100.x.y.z) si Tailscale est actif sur la machine (cache TTL 45s)."""
+    now = time.monotonic()
+    with _DETECT_CACHE_LOCK:
+        if (
+            not force_refresh
+            and _TAILSCALE_IP_CACHE["populated"]
+            and (now - _TAILSCALE_IP_CACHE["ts"]) < _TAILSCALE_IP_TTL
+        ):
+            return _TAILSCALE_IP_CACHE["ip"]
+
+    detected = None
     ts_bin = shutil.which("tailscale")
     if ts_bin:
         try:
@@ -177,13 +206,21 @@ def detect_tailscale_ip():
                 for line in proc.stdout.splitlines():
                     ip = line.strip()
                     if ip.startswith("100."):
-                        return ip
+                        detected = ip
+                        break
         except Exception:
             pass
-    for ip in get_lan_ips():
-        if ip.startswith("100."):
-            return ip
-    return None
+    if not detected:
+        for ip in get_lan_ips():
+            if ip.startswith("100."):
+                detected = ip
+                break
+
+    with _DETECT_CACHE_LOCK:
+        _TAILSCALE_IP_CACHE["ip"] = detected
+        _TAILSCALE_IP_CACHE["ts"] = now
+        _TAILSCALE_IP_CACHE["populated"] = True
+    return detected
 
 
 def _find_free_share_port(start_port=DEFAULT_SHARE_PORT):
